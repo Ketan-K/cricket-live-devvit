@@ -2,6 +2,13 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.3.0] - 2026-12-22
+### Improved (UI/UX Upgrade)
+- Added team-colored broadcast header accents, `FOUR!` / `SIX!` / `WICKET!` callout pills, and compact above-the-fold layout for Reddit's `512px` post viewport.
+- Added an above-the-fold 1-tap Team Cheer Bar + optimistic UI updates and toast confirmations for votes, cheers, and score broadcasts.
+- Added 1-tap Quick Ball buttons (`•`, `1`, `2`, `4`, `6`, `W`, `WD`) with auto-incrementing runs/wickets/overs and 1-tap Poll Presets to `ModControlDrawer`.
+- Added skeleton loading shimmer state in `App.tsx`.
+
 ## [0.2.1] - 2026-12-22
 ### Fixed
 - Sanitized Realtime channel names via `toRealtimeChannel(matchId)` (`match_<sanitized>`) to satisfy `@devvit/realtime`'s `[a-zA-Z0-9_]` channel constraint.

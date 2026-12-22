@@ -1,7 +1,34 @@
 @import "tailwindcss";
 
+:root {
+  --cp-bg: #070b14;
+  --cp-surface: #0f172a;
+  --cp-surface-elevated: #162036;
+  --cp-border: rgba(148, 163, 184, 0.16);
+  --cp-accent: #10b981;
+  --cp-gold: #f59e0b;
+}
+
 @layer base {
   body {
+    background-color: var(--cp-bg);
+    color: #f1f5f9;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
   }
+}
+
+@keyframes cp-pop {
+  0% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-cp-pop {
+  animation: cp-pop 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }

@@ -1,4 +1,4 @@
-import { Radio, Shield } from 'lucide-react';
+import { Radio, Shield, Zap } from 'lucide-react';
 import type { MatchConfig, MatchState } from '../../shared/types';
 
 interface ScoreboardHeaderProps {
@@ -10,10 +10,17 @@ interface ScoreboardHeaderProps {
 }
 
 const BALL_STYLES: Record<string, string> = {
-  '4': 'bg-sky-500/20 text-sky-300 border-sky-500/40',
-  '6': 'bg-emerald-500/25 text-emerald-300 border-emerald-500/50 font-bold',
-  W: 'bg-rose-500/25 text-rose-300 border-rose-500/50 font-bold',
-  '0': 'bg-slate-800 text-slate-400 border-slate-700',
+  '4': 'bg-sky-500/20 text-sky-300 border-sky-400/50 font-bold',
+  '6': 'bg-emerald-500/25 text-emerald-300 border-emerald-400/60 font-extrabold',
+  W: 'bg-rose-500/25 text-rose-300 border-rose-400/60 font-extrabold',
+  '0': 'bg-slate-800/90 text-slate-400 border-slate-700',
+  '•': 'bg-slate-800/90 text-slate-400 border-slate-700',
+};
+
+const EVENT_CALLOUT: Record<string, { label: string; className: string }> = {
+  '6': { label: 'SIX!', className: 'bg-emerald-500 text-slate-950' },
+  '4': { label: 'FOUR!', className: 'bg-sky-400 text-slate-950' },
+  W: { label: 'WICKET!', className: 'bg-rose-500 text-white' },
 };
 
 export function ScoreboardHeader({
@@ -25,26 +32,41 @@ export function ScoreboardHeader({
 }: ScoreboardHeaderProps) {
   const batting = state.battingTeam === 'A' ? config.teamA : config.teamB;
   const bowling = state.battingTeam === 'A' ? config.teamB : config.teamA;
+  const lastBall = state.recentBalls[state.recentBalls.length - 1];
+  const callout = lastBall ? EVENT_CALLOUT[lastBall] : undefined;
 
   return (
-    <header className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-4 shadow-xl">
-      <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-        <div className="flex items-center gap-2 truncate">
-          <span className="rounded-md bg-slate-800 px-2 py-0.5 font-semibold text-emerald-400">
+    <header
+      className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-3.5 shadow-xl"
+      style={{
+        boxShadow: `inset 0 2px 0 0 ${batting.color}`,
+      }}
+    >
+      {/* Top Meta Bar */}
+      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-400 border border-emerald-500/25 shrink-0">
+            <Zap className="h-3 w-3" />
             CreasePulse
           </span>
-          <span className="truncate">{config.series} • {config.format}</span>
+          <span className="truncate text-slate-400">
+            {config.series} • {config.format}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
               state.status === 'LIVE'
-                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                : 'bg-slate-800 text-slate-300'
+                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                : 'bg-slate-800 text-slate-300 border border-slate-700'
             }`}
           >
-            <Radio className={`h-3 w-3 ${connected ? 'animate-pulse text-emerald-400' : 'text-slate-500'}`} />
+            <Radio
+              className={`h-2.5 w-2.5 ${
+                connected ? 'animate-pulse text-emerald-400' : 'text-slate-500'
+              }`}
+            />
             {state.status.replace('_', ' ')}
           </span>
 
@@ -52,7 +74,7 @@ export function ScoreboardHeader({
             <button
               type="button"
               onClick={onToggleModDrawer}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer"
             >
               <Shield className="h-3 w-3" />
               Mod Live
@@ -61,66 +83,91 @@ export function ScoreboardHeader({
         </div>
       </div>
 
-      {/* Main Score Row */}
-      <div className="mt-3 flex items-end justify-between gap-4">
+      {/* Main Score & Callout */}
+      <div className="mt-2.5 flex items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-lg font-bold tracking-tight text-white">{batting.code}</span>
-            <span className="text-xs text-slate-400">vs {bowling.code} • Inn {state.innings}</span>
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: batting.color }}
+            />
+            <span className="text-base font-extrabold tracking-tight text-white">
+              {batting.code}
+            </span>
+            <span className="text-[11px] text-slate-400">
+              vs {bowling.code} • Inn {state.innings}
+            </span>
+            {callout && (
+              <span
+                className={`animate-cp-pop rounded-md px-1.5 py-0.5 text-[10px] font-black tracking-wider ${callout.className}`}
+              >
+                {callout.label}
+              </span>
+            )}
           </div>
-          <div className="mt-0.5 flex items-baseline gap-2.5">
-            <span className="text-3xl font-extrabold tracking-tight text-white tabular-nums">
+
+          <div className="mt-0.5 flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight text-white tabular-nums">
               {state.runs}/{state.wickets}
             </span>
-            <span className="text-sm font-medium text-slate-300 tabular-nums">
+            <span className="text-xs font-semibold text-slate-300 tabular-nums">
               ({state.overs} ov)
             </span>
           </div>
         </div>
 
-        <div className="text-right text-xs">
+        <div className="text-right text-[11px] leading-relaxed">
           <div className="text-slate-400">
-            CRR <span className="font-semibold text-slate-200 tabular-nums">{state.runRate}</span>
+            CRR{' '}
+            <span className="font-bold text-slate-100 tabular-nums">{state.runRate}</span>
           </div>
-          {state.target && state.innings === 2 && (
-            <div className="mt-0.5 text-emerald-400 font-medium tabular-nums">
+          {state.target && state.innings === 2 ? (
+            <div className="font-semibold text-emerald-400 tabular-nums">
               Target {state.target} • RRR {state.requiredRunRate ?? '—'}
             </div>
+          ) : (
+            <div className="text-slate-500 truncate max-w-[140px]">{config.venue}</div>
           )}
         </div>
       </div>
 
-      {/* Batters & Bowler */}
-      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-slate-950/60 px-3 py-2 text-xs border border-slate-800/80">
+      {/* Compact Batters & Bowler Strip */}
+      <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1 rounded-xl bg-slate-950/70 px-2.5 py-1.5 text-[11px] border border-slate-800/80">
         <div className="truncate text-slate-300">
-          <span className="text-emerald-400 font-semibold">BAT:</span> {state.striker} • {state.nonStriker}
+          <span className="text-emerald-400 font-bold">BAT</span> {state.striker} • {state.nonStriker}
         </div>
         <div className="truncate text-slate-300 sm:text-right">
-          <span className="text-sky-400 font-semibold">BOWL:</span> {state.bowler}
+          <span className="text-sky-400 font-bold">BOWL</span> {state.bowler}
         </div>
       </div>
 
-      {/* Recent Balls */}
-      {state.recentBalls.length > 0 && (
-        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <span className="text-[11px] font-medium text-slate-500 shrink-0">Recent:</span>
-          {state.recentBalls.slice(-12).map((ball, idx) => (
-            <span
-              key={`${idx}-${ball}`}
-              className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md border px-1.5 text-xs tabular-nums ${
-                BALL_STYLES[ball] ?? 'bg-slate-800/80 text-slate-200 border-slate-700'
-              }`}
-            >
-              {ball}
-            </span>
-          ))}
-        </div>
-      )}
+      {/* Recent Balls + Headline */}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        {state.recentBalls.length > 0 ? (
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {state.recentBalls.slice(-10).map((ball, idx) => (
+              <span
+                key={`${idx}-${ball}`}
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 text-[11px] tabular-nums ${
+                  BALL_STYLES[ball] ?? 'bg-slate-800/80 text-slate-200 border-slate-700'
+                }`}
+              >
+                {ball}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span className="text-[11px] font-medium text-amber-300/90 truncate">
+            {state.headline}
+          </span>
+        )}
+      </div>
 
-      {/* Live Headline Ticker */}
-      <p className="mt-2.5 text-xs font-medium text-amber-300/90 truncate">
-        {state.headline}
-      </p>
+      {state.recentBalls.length > 0 && (
+        <p className="mt-1.5 text-[11px] font-medium text-amber-300/90 truncate">
+          {state.headline}
+        </p>
+      )}
     </header>
   );
 }
