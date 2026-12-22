@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { getRequestListener } from '@hono/node-server';
 import { context, createServer, getServerPort, reddit } from '@devvit/web/server';
-import type { MatchFormat, MatchState, OverSummary } from '../shared/types';
+import type { MatchFormat, MatchState, OverSummary, ReactionType } from '../shared/types';
 import { resolveViewerIdentity } from './services/AuthService';
 import { MatchService } from './services/MatchService';
 import { PollService } from './services/PollService';
@@ -54,6 +54,22 @@ app.post('/api/match/dugout/cheer', async (c) => {
     return c.json({ ok: true, cheers });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : 'Cheer failed' }, 500);
+  }
+});
+
+const VALID_REACTIONS = new Set<ReactionType>(['fire', 'sixer', 'wicket', 'clap', 'clutch']);
+
+app.post('/api/match/dugout/react', async (c) => {
+  try {
+    const body = (await c.req.json()) as { reaction?: ReactionType };
+    if (!body.reaction || !VALID_REACTIONS.has(body.reaction)) {
+      return c.json({ error: 'Invalid reaction type' }, 400);
+    }
+    const matchId = await MatchService.resolveMatchId(context.postId);
+    const reactions = await DugoutService.react(matchId, body.reaction);
+    return c.json({ ok: true, reactions });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Reaction failed' }, 500);
   }
 });
 

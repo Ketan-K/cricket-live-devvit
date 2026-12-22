@@ -57,6 +57,7 @@ cricket-live-devvit/
 | `GET` | `/api/match/snapshot` | Public | Returns full `MatchSnapshot` for `context.postId` |
 | `POST` | `/api/match/poll/vote` | Reddit User | Casts/updates 1-tap poll vote & broadcasts `POLL_VOTE` |
 | `POST` | `/api/match/dugout/cheer` | Public | Increments team cheer & broadcasts `CHEER_BURST` |
+| `POST` | `/api/match/dugout/react` | Public | Increments stadium reaction (`fire`\|`sixer`\|`wicket`\|`clap`\|`clutch`) & broadcasts `REACTION_BURST` |
 | `POST` | `/api/match/mvp/vote` | Reddit User | Casts/updates MVP vote & broadcasts `MVP_UPDATE` |
 | `POST` | `/api/mod/score` | Subreddit Mod | Updates live score/balls & broadcasts `SCORE_UPDATE` |
 | `POST` | `/api/mod/poll/create` | Subreddit Mod | Opens a new live poll & broadcasts `POLL_OPEN` |
@@ -116,6 +117,7 @@ All keys are prefixed cleanly to prevent collisions across matches and subreddit
 | `match:{matchId}:mvp:counts` | Hash | `playerName -> count` MVP vote tallies. |
 | `match:{matchId}:mvp:voters` | Hash | `username -> playerName` (1 MVP vote per user, changeable). |
 | `match:{matchId}:cheers` | Hash | `teamA -> count`, `teamB -> count` (1-tap Fan Dugout cheers). |
+| `match:{matchId}:reactions` | Hash | `fire \| sixer \| wicket \| clap \| clutch -> count` (1-tap stadium reactions). |
 | `config:payments_enabled` | String | `'true' | 'false'` feature flag for Reddit Gold IAP. |
 
 ---

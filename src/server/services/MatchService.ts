@@ -196,15 +196,17 @@ export class MatchService {
     matchId: string,
     viewer: { username: string; isMod: boolean }
   ): Promise<MatchSnapshot> {
-    const [config, state, momentum, polls, mvp, cheers, paymentsEnabled] = await Promise.all([
-      this.getConfig(matchId),
-      this.getState(matchId),
-      this.getMomentum(matchId),
-      PollService.listPolls(matchId, viewer.username),
-      DugoutService.getMvpState(matchId, viewer.username),
-      DugoutService.getCheers(matchId),
-      GoldService.isPaymentsEnabled(),
-    ]);
+    const [config, state, momentum, polls, mvp, cheers, reactions, paymentsEnabled] =
+      await Promise.all([
+        this.getConfig(matchId),
+        this.getState(matchId),
+        this.getMomentum(matchId),
+        PollService.listPolls(matchId, viewer.username),
+        DugoutService.getMvpState(matchId, viewer.username),
+        DugoutService.getCheers(matchId),
+        DugoutService.getReactions(matchId),
+        GoldService.isPaymentsEnabled(),
+      ]);
 
     return {
       config,
@@ -214,6 +216,7 @@ export class MatchService {
       mvpCounts: mvp.counts,
       userMvpVote: mvp.userVote,
       cheers,
+      reactions,
       viewer,
       monetization: {
         paymentsEnabled,

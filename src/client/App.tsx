@@ -3,12 +3,27 @@ import { connectRealtime, disconnectRealtime } from '@devvit/web/client';
 import type { JsonValue } from '@devvit/web/shared';
 import { Flame, Sparkles } from 'lucide-react';
 import { toRealtimeChannel } from '../shared/formats';
-import type { MatchSnapshot, MatchState, OverSummary, RealtimeEvent } from '../shared/types';
+import type {
+  MatchSnapshot,
+  MatchState,
+  OverSummary,
+  ReactionCounts,
+  ReactionType,
+  RealtimeEvent,
+} from '../shared/types';
 import { ScoreboardHeader } from './components/ScoreboardHeader';
 import { LivePollsTab } from './components/LivePollsTab';
 import { FanDugoutTab } from './components/FanDugoutTab';
 import { ModControlDrawer } from './components/ModControlDrawer';
 import { SparkleBurst, type SparkleTrigger } from './components/SparkleBurst';
+
+const STADIUM_REACTIONS: Array<{ id: ReactionType; emoji: string; label: string }> = [
+  { id: 'fire', emoji: '🔥', label: 'Fire' },
+  { id: 'sixer', emoji: '🚀', label: 'Sixer' },
+  { id: 'wicket', emoji: '🎯', label: 'Wicket' },
+  { id: 'clap', emoji: '👏', label: 'Clap' },
+  { id: 'clutch', emoji: '😱', label: 'Clutch' },
+];
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
@@ -98,6 +113,8 @@ export default function App() {
                 return { ...prev, mvpCounts: event.counts };
               case 'CHEER_BURST':
                 return { ...prev, cheers: event.cheers };
+              case 'REACTION_BURST':
+                return { ...prev, reactions: event.reactions };
               default:
                 return prev;
             }
@@ -179,6 +196,31 @@ export default function App() {
     if (res.ok) {
       const data = (await res.json()) as { cheers: MatchSnapshot['cheers'] };
       setSnapshot((prev) => (prev ? { ...prev, cheers: data.cheers } : prev));
+    }
+  }
+
+  async function handleReaction(reaction: ReactionType) {
+    fireSparkle(reaction);
+    setSnapshot((prev) =>
+      prev
+        ? {
+            ...prev,
+            reactions: {
+              ...prev.reactions,
+              [reaction]: (prev.reactions[reaction] ?? 0) + 1,
+            },
+          }
+        : prev
+    );
+
+    const res = await fetch('/api/match/dugout/react', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reaction }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { reactions: ReactionCounts };
+      setSnapshot((prev) => (prev ? { ...prev, reactions: data.reactions } : prev));
     }
   }
 
@@ -323,6 +365,22 @@ export default function App() {
               backgroundColor: snapshot.config.teamA.color,
             }}
           />
+        </div>
+
+        {/* 1-Tap Stadium Reactions Row */}
+        <div className="grid grid-cols-5 gap-1.5">
+          {STADIUM_REACTIONS.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => void handleReaction(r.id)}
+              className="flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-1.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-500/40 hover:bg-slate-800 active:scale-95 transition cursor-pointer tabular-nums"
+              title={r.label}
+            >
+              <span>{r.emoji}</span>
+              <span className="text-slate-400">{snapshot.reactions?.[r.id] ?? 0}</span>
+            </button>
+          ))}
         </div>
       </div>
 

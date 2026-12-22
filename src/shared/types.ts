@@ -72,6 +72,10 @@ export interface CheerStats {
   teamB: number;
 }
 
+export type ReactionType = 'fire' | 'sixer' | 'wicket' | 'clap' | 'clutch';
+
+export type ReactionCounts = Record<ReactionType, number>;
+
 export interface GoldSku {
   sku: string;
   name: string;
@@ -87,6 +91,7 @@ export interface MatchSnapshot {
   mvpCounts: Record<string, number>;
   userMvpVote?: string;
   cheers: CheerStats;
+  reactions: ReactionCounts;
   viewer: {
     username: string;
     isMod: boolean;
@@ -103,4 +108,5 @@ export type RealtimeEvent =
   | { type: 'POLL_CLOSE'; pollId: string }
   | { type: 'POLL_VOTE'; pollId: string; counts: Record<string, number> }
   | { type: 'MVP_UPDATE'; counts: Record<string, number> }
-  | { type: 'CHEER_BURST'; cheers: CheerStats };
+  | { type: 'CHEER_BURST'; cheers: CheerStats }
+  | { type: 'REACTION_BURST'; reactions: ReactionCounts; lastReaction: ReactionType };

@@ -1,10 +1,21 @@
 import { redis, realtime } from '@devvit/web/server';
 import type { JsonValue } from '@devvit/web/shared';
 import { toRealtimeChannel } from '../../shared/formats';
-import type { CheerStats, RealtimeEvent } from '../../shared/types';
+import type {
+  CheerStats,
+  ReactionCounts,
+  ReactionType,
+  RealtimeEvent,
+} from '../../shared/types';
+
+const REACTION_TYPES: ReactionType[] = ['fire', 'sixer', 'wicket', 'clap', 'clutch'];
 
 function cheersKey(matchId: string): string {
   return `match:${matchId}:cheers`;
+}
+
+function reactionsKey(matchId: string): string {
+  return `match:${matchId}:reactions`;
 }
 
 function mvpCountsKey(matchId: string): string {
@@ -43,6 +54,34 @@ export class DugoutService {
     const event: RealtimeEvent = { type: 'CHEER_BURST', cheers };
     await realtime.send(toRealtimeChannel(matchId), event as unknown as JsonValue);
     return cheers;
+  }
+
+  static async getReactions(matchId: string): Promise<ReactionCounts> {
+    const raw = await redis.hGetAll(reactionsKey(matchId));
+    const counts: ReactionCounts = {
+      fire: 0,
+      sixer: 0,
+      wicket: 0,
+      clap: 0,
+      clutch: 0,
+    };
+    for (const r of REACTION_TYPES) {
+      counts[r] = Number.parseInt(raw[r] ?? '0', 10) || 0;
+    }
+    return counts;
+  }
+
+  static async react(matchId: string, reaction: ReactionType): Promise<ReactionCounts> {
+    await redis.hIncrBy(reactionsKey(matchId), reaction, 1);
+    const reactions = await this.getReactions(matchId);
+
+    const event: RealtimeEvent = {
+      type: 'REACTION_BURST',
+      reactions,
+      lastReaction: reaction,
+    };
+    await realtime.send(toRealtimeChannel(matchId), event as unknown as JsonValue);
+    return reactions;
   }
 
   static async getMvpState(

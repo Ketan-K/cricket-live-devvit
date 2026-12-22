@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import type { ReactionType } from '../../shared/types';
 
 export interface SparkleTrigger {
   id: number;
-  kind: 'cheerA' | 'cheerB' | 'six' | 'four' | 'wicket' | 'vote';
+  kind: 'cheerA' | 'cheerB' | 'six' | 'four' | 'wicket' | 'vote' | ReactionType;
   color?: string;
 }
 
@@ -13,6 +14,10 @@ const PARTICLES_BY_KIND: Record<SparkleTrigger['kind'], string[]> = {
   four: ['✨', '4️⃣', '⚡', '🏏'],
   wicket: ['🎯', '🔥', '⚡', '💥'],
   vote: ['✨', '⚡', '✅'],
+  fire: ['🔥', '✨', '🔥', '⚡'],
+  sixer: ['🚀', '6️⃣', '💥', '✨'],
+  clap: ['👏', '✨', '🙌', '🏏'],
+  clutch: ['😱', '⚡', '💎', '✨'],
 };
 
 interface SparkleBurstProps {
