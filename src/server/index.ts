@@ -6,6 +6,7 @@ import { resolveViewerIdentity } from './services/AuthService';
 import { MatchService } from './services/MatchService';
 import { PollService } from './services/PollService';
 import { DugoutService } from './services/DugoutService';
+import { FeedSyncService } from './services/FeedSyncService';
 
 const app = new Hono();
 
@@ -151,6 +152,41 @@ app.post('/api/mod/poll/close', async (c) => {
   }
 });
 
+app.post('/api/mod/feed', async (c) => {
+  const viewer = await resolveViewerIdentity();
+  if (!viewer.isMod) {
+    return c.json({ error: 'Moderator permissions required' }, 403);
+  }
+
+  try {
+    const body = (await c.req.json()) as {
+      feedMode?: 'MOD_CONTROL' | 'EXTERNAL_API';
+      externalMatchId?: string;
+      syncNow?: boolean;
+    };
+    const matchId = await MatchService.resolveMatchId(context.postId);
+    const mode = body.feedMode === 'EXTERNAL_API' ? 'EXTERNAL_API' : 'MOD_CONTROL';
+    const config = await MatchService.updateFeedConfig(matchId, mode, body.externalMatchId);
+
+    let syncedState: MatchState | null = null;
+    if (body.syncNow && mode === 'EXTERNAL_API') {
+      syncedState = await FeedSyncService.syncMatch(matchId);
+    }
+    return c.json({ ok: true, config, syncedState });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Failed to update feed config' }, 400);
+  }
+});
+
+app.post('/internal/scheduler/sync-matches', async (c) => {
+  try {
+    const synced = await FeedSyncService.syncAllActiveMatches();
+    return c.json({ ok: true, synced });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Scheduler sync failed' }, 500);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Devvit Menu & Form Handlers (Zero-Redeploy Match Creation for Future Events)
 // ---------------------------------------------------------------------------
@@ -230,6 +266,11 @@ app.post('/internal/menu/create-match', (c) => {
             label: 'Venue',
             defaultValue: 'Wankhede Stadium, Mumbai',
           },
+          {
+            type: 'string',
+            name: 'externalMatchId',
+            label: 'External Cricket API Match ID (optional, for auto-sync)',
+          },
         ],
       },
     },
@@ -256,6 +297,7 @@ app.post('/internal/form/create-match', async (c) => {
       teamAName: String(v.teamAName ?? 'India'),
       teamBCode: String(v.teamBCode ?? 'SL'),
       teamBName: String(v.teamBName ?? 'Sri Lanka'),
+      externalMatchId: typeof v.externalMatchId === 'string' ? v.externalMatchId : undefined,
     });
 
     if (!context.subredditName) {

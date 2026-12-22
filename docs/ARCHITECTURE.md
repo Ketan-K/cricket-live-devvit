@@ -62,6 +62,8 @@ cricket-live-devvit/
 | `POST` | `/api/mod/score` | Subreddit Mod | Updates live score/balls & broadcasts `SCORE_UPDATE` |
 | `POST` | `/api/mod/poll/create` | Subreddit Mod | Opens a new live poll & broadcasts `POLL_OPEN` |
 | `POST` | `/api/mod/poll/close` | Subreddit Mod | Closes an active poll & broadcasts `POLL_CLOSE` |
+| `POST` | `/api/mod/feed` | Subreddit Mod | Switches `MOD_CONTROL` / `EXTERNAL_API`, sets `externalMatchId`, and optionally syncs immediately |
+| `POST` | `/internal/scheduler/sync-matches` | Devvit Scheduler | Cron (`* * * * *`) that auto-syncs all active `EXTERNAL_API` matches |
 | `POST` | `/internal/menu/create-match` | Subreddit Mod | Opens `createMatchForm` modal in Reddit |
 | `POST` | `/internal/form/create-match` | Subreddit Mod | Creates match in Redis, submits custom post, binds `postId` |
 

@@ -2,6 +2,14 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.6.0] - 2026-12-22
+### Added (Automated Live Cricket Feed)
+- Upgraded `ExternalApiAdapter.ts` with `parseExternalCricketPayload` supporting both CricAPI (`/v1/match_info`) and generic normalized cricket JSON endpoints with 20s Redis caching.
+- Added `FeedSyncService.ts` and Devvit Scheduler cron (`* * * * *` -> `/internal/scheduler/sync-matches`) in `devvit.json` to auto-sync active matches without moderator effort.
+- Added `cricketApiKey` and `cricketApiBaseUrl` global settings in `devvit.json` and `api.cricapi.com` in `permissions.http.domains`.
+- Added **Auto Live Feed** controls (`MOD_CONTROL` / `EXTERNAL_API`, `External Match ID`, **Save Feed & Sync Now**) to `ModControlDrawer.tsx` and `createMatchForm`.
+- Added unit tests in `tests/external-adapter.test.ts`.
+
 ## [0.5.0] - 2026-12-22
 ### Fixed (r/Devvit App Review — Inline Scroll Trap)
 - Added `expanded` entrypoint (`inline: false`) in `devvit.json` and wired `getWebViewMode()` + `requestExpandedMode()` in `src/client/App.tsx`.

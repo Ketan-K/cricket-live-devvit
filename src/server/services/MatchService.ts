@@ -63,6 +63,7 @@ export interface CreateMatchInput {
   teamBColor?: string;
   squadA?: string[];
   squadB?: string[];
+  externalMatchId?: string;
 }
 
 export class MatchService {
@@ -99,7 +100,8 @@ export class MatchService {
       },
       squadA: input.squadA && input.squadA.length > 0 ? input.squadA : [`${input.teamACode.toUpperCase()} Captain`, `${input.teamACode.toUpperCase()} Opener`, `${input.teamACode.toUpperCase()} All-Rounder`, `${input.teamACode.toUpperCase()} Pacer`],
       squadB: input.squadB && input.squadB.length > 0 ? input.squadB : [`${input.teamBCode.toUpperCase()} Captain`, `${input.teamBCode.toUpperCase()} Opener`, `${input.teamBCode.toUpperCase()} All-Rounder`, `${input.teamBCode.toUpperCase()} Spinner`],
-      feedMode: 'MOD_CONTROL',
+      feedMode: input.externalMatchId?.trim() ? 'EXTERNAL_API' : 'MOD_CONTROL',
+      ...(input.externalMatchId?.trim() ? { externalMatchId: input.externalMatchId.trim() } : {}),
       createdAt: Date.now(),
     };
 
@@ -112,6 +114,21 @@ export class MatchService {
     ]);
 
     return config;
+  }
+
+  static async updateFeedConfig(
+    matchId: string,
+    feedMode: MatchConfig['feedMode'],
+    externalMatchId?: string
+  ): Promise<MatchConfig> {
+    const current = await this.getConfig(matchId);
+    const updated: MatchConfig = {
+      ...current,
+      feedMode,
+      externalMatchId: externalMatchId?.trim() || undefined,
+    };
+    await redis.hSet(configKey(), { [matchId]: JSON.stringify(updated) });
+    return updated;
   }
 
   static async getConfig(matchId: string): Promise<MatchConfig> {

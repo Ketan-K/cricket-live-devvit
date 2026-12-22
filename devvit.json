@@ -3,14 +3,37 @@
   "permissions": {
     "redis": true,
     "realtime": true,
+    "settings": true,
     "http": {
-      "enable": false,
-      "domains": []
+      "enable": true,
+      "domains": ["api.cricapi.com"]
     },
     "payments": false,
     "reddit": {
       "enable": true,
       "scope": "moderator"
+    }
+  },
+  "settings": {
+    "global": {
+      "cricketApiKey": {
+        "type": "string",
+        "label": "Cricket API Key (CricAPI / Custom)",
+        "isSecret": true
+      },
+      "cricketApiBaseUrl": {
+        "type": "string",
+        "label": "Cricket API Base URL",
+        "defaultValue": "https://api.cricapi.com/v1"
+      }
+    }
+  },
+  "scheduler": {
+    "tasks": {
+      "sync-live-matches": {
+        "endpoint": "/internal/scheduler/sync-matches",
+        "cron": "* * * * *"
+      }
     }
   },
   "post": {

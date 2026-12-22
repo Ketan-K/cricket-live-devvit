@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { X, Zap } from 'lucide-react';
-import type { MatchState, MatchStatus, OverSummary } from '../../shared/types';
+import { RefreshCw, X, Zap } from 'lucide-react';
+import type { FeedMode, MatchConfig, MatchState, MatchStatus, OverSummary } from '../../shared/types';
 
 interface ModControlDrawerProps {
+  config: MatchConfig;
   state: MatchState;
   onClose: () => void;
   onPushScore: (patch: Partial<MatchState>, newOver?: OverSummary) => Promise<void>;
   onCreatePoll: (question: string, options: string[]) => Promise<void>;
+  onUpdateFeed: (feedMode: FeedMode, externalMatchId: string, syncNow: boolean) => Promise<void>;
 }
 
 const QUICK_BALLS: Array<{
@@ -52,10 +54,12 @@ function incrementOvers(current: string): string {
 }
 
 export function ModControlDrawer({
+  config,
   state,
   onClose,
   onPushScore,
   onCreatePoll,
+  onUpdateFeed,
 }: ModControlDrawerProps) {
   const [status, setStatus] = useState<MatchStatus>(state.status);
   const [innings, setInnings] = useState<1 | 2>(state.innings);
@@ -70,6 +74,8 @@ export function ModControlDrawer({
 
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState('Yes, easily|No, tight finish');
+  const [feedMode, setFeedMode] = useState<FeedMode>(config.feedMode);
+  const [externalMatchId, setExternalMatchId] = useState(config.externalMatchId ?? '');
   const [saving, setSaving] = useState(false);
 
   async function handleQuickBall(item: (typeof QUICK_BALLS)[number]) {
@@ -328,6 +334,47 @@ export function ModControlDrawer({
           Push Live Poll
         </button>
       </form>
+
+      {/* Automated Live Cricket Feed Config */}
+      <div className="border-t border-slate-800 pt-3 space-y-2 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-sky-300">Auto Live Feed (CricAPI / Webhook)</span>
+          <span className="text-[10px] text-slate-400">Syncs every 1m via Scheduler</span>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <select
+            value={feedMode}
+            onChange={(e) => setFeedMode(e.target.value as FeedMode)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+          >
+            <option value="MOD_CONTROL">Manual Mod</option>
+            <option value="EXTERNAL_API">Auto API</option>
+          </select>
+          <input
+            type="text"
+            placeholder="External Match ID"
+            value={externalMatchId}
+            onChange={(e) => setExternalMatchId(e.target.value)}
+            className="col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+          />
+        </div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              await onUpdateFeed(feedMode, externalMatchId, feedMode === 'EXTERNAL_API');
+            } finally {
+              setSaving(false);
+            }
+          }}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50 cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Save Feed &amp; Sync Now
+        </button>
+      </div>
     </div>
   );
 }

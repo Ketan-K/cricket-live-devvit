@@ -11,6 +11,8 @@ import type { JsonValue } from '@devvit/web/shared';
 import { Maximize2, Sparkles } from 'lucide-react';
 import { getTeamFlag, toRealtimeChannel } from '../shared/formats';
 import type {
+  FeedMode,
+  MatchConfig,
   MatchSnapshot,
   MatchState,
   OverSummary,
@@ -316,6 +318,31 @@ export default function App() {
     }
   }
 
+  async function handleUpdateFeed(
+    feedMode: FeedMode,
+    externalMatchId: string,
+    syncNow: boolean
+  ) {
+    const res = await fetch('/api/mod/feed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ feedMode, externalMatchId, syncNow }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { config: MatchConfig; syncedState: MatchState | null };
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              config: data.config,
+              state: data.syncedState ?? prev.state,
+            }
+          : prev
+      );
+      showToast(data.syncedState ? 'Live feed synced!' : 'Feed config saved!');
+    }
+  }
+
   if (error) {
     return (
       <div className="p-6 text-center text-sm text-rose-400">
@@ -465,10 +492,12 @@ export default function App() {
 
       {showModDrawer && snapshot.viewer.isMod && (
         <ModControlDrawer
+          config={snapshot.config}
           state={snapshot.state}
           onClose={() => setShowModDrawer(false)}
           onPushScore={handlePushScore}
           onCreatePoll={handleCreatePoll}
+          onUpdateFeed={handleUpdateFeed}
         />
       )}
 
