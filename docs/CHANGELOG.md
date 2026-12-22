@@ -2,6 +2,10 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.7.2] - 2026-12-22
+### Changed
+- Assigned clean production domain `creasepulse-api.vercel.app` and updated `devvit.json` (`permissions.http.domains`) and `.env.example`.
+
 ## [0.7.1] - 2026-12-22
 ### Added
 - Deployed CreasePulse API to `https://cricket-live-devvit-vercel-api.vercel.app` and added `cricket-live-devvit-vercel-api.vercel.app` to `devvit.json` `permissions.http.domains`.

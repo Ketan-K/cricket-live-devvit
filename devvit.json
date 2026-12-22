@@ -7,7 +7,7 @@
       "enable": true,
       "domains": [
         "api.cricapi.com",
-        "cricket-live-devvit-vercel-api.vercel.app"
+        "creasepulse-api.vercel.app"
       ]
     },
     "payments": false,
