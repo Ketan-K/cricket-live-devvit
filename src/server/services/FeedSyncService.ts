@@ -4,28 +4,21 @@ import { ExternalApiAdapter } from '../adapters/ExternalApiAdapter';
 import { MatchService } from './MatchService';
 
 const DEFAULT_CRICAPI_BASE = 'https://api.cricapi.com/v1';
-const REDIS_API_KEY = 'config:cricket_api_key';
-const REDIS_API_BASE = 'config:cricket_api_base_url';
 
 export class FeedSyncService {
-  static async saveApiCredentials(apiKey?: string, baseUrl?: string): Promise<void> {
-    if (apiKey !== undefined && apiKey.trim()) {
-      await redis.set(REDIS_API_KEY, apiKey.trim());
-    }
-    if (baseUrl !== undefined && baseUrl.trim()) {
-      await redis.set(REDIS_API_BASE, baseUrl.trim());
-    }
-  }
-
   private static async getAdapter(): Promise<{ adapter: ExternalApiAdapter; hasKey: boolean }> {
-    const [redisKey, redisBase, settingKey, settingBase] = await Promise.all([
-      redis.get(REDIS_API_KEY),
-      redis.get(REDIS_API_BASE),
-      settings.get<string>('cricketApiKey').catch(() => undefined),
-      settings.get<string>('cricketApiBaseUrl').catch(() => undefined),
+    const envKey = process.env.CRICAPI_KEY?.trim();
+    const envBase = process.env.CRICAPI_BASE_URL?.trim();
+
+    const [settingKey, settingBase] = await Promise.all([
+      envKey ? Promise.resolve(envKey) : settings.get<string>('cricketApiKey').catch(() => undefined),
+      envBase
+        ? Promise.resolve(envBase)
+        : settings.get<string>('cricketApiBaseUrl').catch(() => undefined),
     ]);
-    const apiKey = redisKey || settingKey;
-    const baseUrl = redisBase || settingBase || DEFAULT_CRICAPI_BASE;
+
+    const apiKey = envKey || settingKey;
+    const baseUrl = envBase || settingBase || DEFAULT_CRICAPI_BASE;
     return {
       adapter: new ExternalApiAdapter(baseUrl, apiKey),
       hasKey: Boolean(apiKey),
@@ -44,7 +37,10 @@ export class FeedSyncService {
 
     const { adapter, hasKey } = await this.getAdapter();
     if (!hasKey) {
-      return { state: null, error: 'API Key missing — paste your CricAPI key above and save.' };
+      return {
+        state: null,
+        error: 'CRICAPI_KEY is not configured in .env or Reddit App Settings.',
+      };
     }
 
     try {

@@ -51,9 +51,7 @@ Once `playtest` is running:
 - [ ] 2nd Innings (Over 12+): Open **MVP Voting** so fans pick the Player of the Match.
 
 ### Option B: Automated Live Cricket Feed (No Manual Ball-by-Ball)
-1. In **Reddit App Settings** (`https://developers.reddit.com/apps/creasepulse` → **Settings**), set:
-   - `cricketApiKey`: Your CricAPI key (or custom feed Bearer token).
-   - `cricketApiBaseUrl`: `https://api.cricapi.com/v1` (default).
+1. Set `CRICAPI_KEY` and `CRICAPI_BASE_URL` in your local `.env` (see `.env.example`, ignored by git) before running `npm run build` / `npx devvit upload` (injected into the server bundle only, never exposed to client). You can also set `cricketApiKey` in Reddit App Settings.
 2. In the **Mod Live Control Panel** inside any match post:
    - Switch **Feed Mode** to **Auto API**, paste the match's `External Match ID`, and click **Save Feed & Sync Now**.
    - Devvit Scheduler (`* * * * *`) automatically polls the feed every 1 minute (with 20s Redis caching) and broadcasts `SCORE_UPDATE` to all connected fans.

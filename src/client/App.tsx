@@ -321,13 +321,12 @@ export default function App() {
   async function handleUpdateFeed(
     feedMode: FeedMode,
     externalMatchId: string,
-    apiKey: string,
     syncNow: boolean
   ): Promise<string | undefined> {
     const res = await fetch('/api/mod/feed', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ feedMode, externalMatchId, apiKey, syncNow }),
+      body: JSON.stringify({ feedMode, externalMatchId, syncNow }),
     });
     if (res.ok) {
       const data = (await res.json()) as {

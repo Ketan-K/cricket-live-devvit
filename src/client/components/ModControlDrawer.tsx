@@ -11,7 +11,6 @@ interface ModControlDrawerProps {
   onUpdateFeed: (
     feedMode: FeedMode,
     externalMatchId: string,
-    apiKey: string,
     syncNow: boolean
   ) => Promise<string | undefined>;
 }
@@ -81,7 +80,6 @@ export function ModControlDrawer({
   const [pollOptions, setPollOptions] = useState('Yes, easily|No, tight finish');
   const [feedMode, setFeedMode] = useState<FeedMode>(config.feedMode);
   const [externalMatchId, setExternalMatchId] = useState(config.externalMatchId ?? '');
-  const [apiKey, setApiKey] = useState('');
   const [feedStatus, setFeedStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -365,13 +363,6 @@ export function ModControlDrawer({
             className="col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
           />
         </div>
-        <input
-          type="password"
-          placeholder="CricAPI Key (saved securely in Redis)"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
-        />
         {feedStatus && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
             {feedStatus}
@@ -387,7 +378,6 @@ export function ModControlDrawer({
               const err = await onUpdateFeed(
                 feedMode,
                 externalMatchId,
-                apiKey,
                 feedMode === 'EXTERNAL_API'
               );
               if (err) setFeedStatus(err);

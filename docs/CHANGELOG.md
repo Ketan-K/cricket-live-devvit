@@ -2,6 +2,10 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.6.1] - 2026-12-22
+### Changed
+- Moved `CRICAPI_KEY` and `CRICAPI_BASE_URL` to `.env` environment variables (injected into the server bundle via `vite.server.config.ts`, never exposed to client) with `.env.example` template; removed manual API key input from `ModControlDrawer`.
+
 ## [0.6.0] - 2026-12-22
 ### Added (Automated Live Cricket Feed)
 - Upgraded `ExternalApiAdapter.ts` with `parseExternalCricketPayload` supporting both CricAPI (`/v1/match_info`) and generic normalized cricket JSON endpoints with 20s Redis caching.
