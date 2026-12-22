@@ -3,6 +3,7 @@ import {
   MATCH_FORMATS,
   computeRequiredRunRate,
   computeRunRate,
+  getMatchPhaseLabel,
   getTeamFlag,
   oversToDecimal,
   toRealtimeChannel,
@@ -48,5 +49,13 @@ describe('cricket format math', () => {
     expect(getTeamFlag('Australia')).toBe('🇦🇺');
     expect(getTeamFlag('CSK')).toBe('🦁');
     expect(getTeamFlag('CUSTOM_XI')).toBe('🏏');
+  });
+
+  it('computes match phase / powerplay labels accurately', () => {
+    expect(getMatchPhaseLabel('0.0', 'T20')).toBeUndefined();
+    expect(getMatchPhaseLabel('3.4', 'T20')).toBe('PP1 (1–6)');
+    expect(getMatchPhaseLabel('10.2', 'T20')).toBe('Middle Overs');
+    expect(getMatchPhaseLabel('17.1', 'T20')).toBe('Death Overs');
+    expect(getMatchPhaseLabel('8.0', 'ODI')).toBe('PP1 (1–10)');
   });
 });

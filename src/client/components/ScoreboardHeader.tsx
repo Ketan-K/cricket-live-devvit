@@ -1,5 +1,5 @@
 import { Radio, Shield } from 'lucide-react';
-import { getTeamFlag } from '../../shared/formats';
+import { getMatchPhaseLabel, getTeamFlag } from '../../shared/formats';
 import type { MatchConfig, MatchState } from '../../shared/types';
 import { CricketBallIcon, CricketBatIcon, CricketStumpsIcon } from './CricketIcons';
 
@@ -40,10 +40,11 @@ export function ScoreboardHeader({
   const bowlingFlag = getTeamFlag(bowling.code || bowling.name);
   const lastBall = state.recentBalls[state.recentBalls.length - 1];
   const callout = lastBall ? EVENT_CALLOUT[lastBall] : undefined;
+  const phaseLabel = state.powerplay || getMatchPhaseLabel(state.overs, config.format);
 
   return (
     <header
-      className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-3.5 shadow-xl"
+      className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-3 shadow-xl"
       style={{
         boxShadow: `inset 0 2px 0 0 ${batting.color}, 0 10px 30px -12px ${batting.color}40`,
       }}
@@ -68,6 +69,11 @@ export function ScoreboardHeader({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {phaseLabel && (
+            <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 border border-sky-500/30">
+              ⚡ {phaseLabel}
+            </span>
+          )}
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
               state.status === 'LIVE'
@@ -97,7 +103,7 @@ export function ScoreboardHeader({
       </div>
 
       {/* Main Score & Callout */}
-      <div className="mt-2.5 flex items-center justify-between gap-3">
+      <div className="mt-2 flex items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-1.5">
             <span className="text-base leading-none" aria-hidden="true">
@@ -131,26 +137,49 @@ export function ScoreboardHeader({
 
         <div className="text-right text-[11px] leading-relaxed">
           <div className="text-slate-400">
-            CRR{' '}
-            <span className="font-bold text-slate-100 tabular-nums">{state.runRate}</span>
+            CRR <span className="font-bold text-slate-100 tabular-nums">{state.runRate}</span>
           </div>
           {state.target && state.innings === 2 ? (
             <div className="font-semibold text-emerald-400 tabular-nums">
               Target {state.target} • RRR {state.requiredRunRate ?? '—'}
             </div>
           ) : (
-            <div className="text-slate-500 truncate max-w-[140px]">{config.venue}</div>
+            <div className="text-slate-500 truncate max-w-[150px]">{config.venue}</div>
           )}
         </div>
       </div>
 
-      {/* Compact Batters & Bowler Strip */}
-      <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1 rounded-xl bg-slate-950/70 px-2.5 py-1.5 text-[11px] border border-slate-800/80">
-        <div className="flex items-center gap-1.5 truncate text-slate-300">
-          <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-          <span className="truncate">{state.striker} • {state.nonStriker}</span>
+      {/* Toss & Partnership Pills (when available) */}
+      {(state.toss || state.partnership) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+          {state.toss && (
+            <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-slate-300 border border-slate-700/70 truncate max-w-full">
+              🪙 {state.toss}
+            </span>
+          )}
+          {state.partnership && (
+            <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-emerald-300 border border-slate-700/70">
+              🤝 P&apos;ship: {state.partnership}
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-1.5 truncate text-slate-300 sm:justify-end">
+      )}
+
+      {/* Structured Batters & Bowler Cards */}
+      <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-slate-950/75 px-2.5 py-1.5 text-[11px] border border-slate-800/80">
+        <div className="flex items-start gap-1.5 min-w-0 text-slate-200">
+          <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="min-w-0 truncate">
+            <span className="font-semibold text-white">{state.striker}</span>
+            {!compact && state.nonStriker && (
+              <div className="truncate text-[10px] text-slate-400">{state.nonStriker}</div>
+            )}
+            {compact && state.nonStriker && (
+              <span className="text-slate-400"> • {state.nonStriker}</span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 min-w-0 text-slate-300 sm:justify-end">
           <CricketBallIcon className="h-3.5 w-3.5 text-rose-400 shrink-0" />
           <span className="truncate">{state.bowler}</span>
         </div>
@@ -179,7 +208,7 @@ export function ScoreboardHeader({
       </div>
 
       {state.recentBalls.length > 0 && (
-        <p className="mt-1.5 text-[11px] font-medium text-amber-300/90 truncate">
+        <p className="mt-1 text-[11px] font-medium text-amber-300/90 truncate">
           {state.headline}
         </p>
       )}

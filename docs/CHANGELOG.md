@@ -2,6 +2,13 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.7.0] - 2026-12-22
+### Added
+- Built standalone `vercel-api/` serverless cricket proxy (`api/matches/[id].ts`, `vercel.json`, `README.md`) normalizing CricAPI `match_info` + `match_scorecard` into CreasePulse JSON with Edge caching.
+- Extended `MatchState` and `ScoreboardHeader` with **Toss** pill, **Powerplay / Phase** badge (`getMatchPhaseLabel`), **Partnership** pill, and structured batter/bowler cards.
+- Added `maybeAutoLaunchPoll` in `FeedSyncService.ts` to auto-launch contextual Live Polls at Powerplay, Middle Overs, Death Overs, and Innings Break.
+- Added unit tests for `getMatchPhaseLabel` and `toss`/`powerplay`/`partnership` parsing.
+
 ## [0.6.1] - 2026-12-22
 ### Changed
 - Moved `CRICAPI_KEY` and `CRICAPI_BASE_URL` to `.env` environment variables (injected into the server bundle via `vite.server.config.ts`, never exposed to client) with `.env.example` template; removed manual API key input from `ModControlDrawer`.

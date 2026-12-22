@@ -52,6 +52,9 @@ describe('ExternalApiAdapter payload parser', () => {
       runs: 88,
       wickets: 2,
       overs: '9.4',
+      toss: 'IND won toss & bat',
+      powerplay: 'PP1: 54/1',
+      partnership: '42*(21)',
       striker: 'Suryakumar Yadav 34*(18)',
       bowler: 'Hasaranga 1/19 (2.4)',
       recentBalls: ['1', '4', '0', '6'],
@@ -62,6 +65,9 @@ describe('ExternalApiAdapter payload parser', () => {
     expect(parsed?.runs).toBe(88);
     expect(parsed?.wickets).toBe(2);
     expect(parsed?.overs).toBe('9.4');
+    expect(parsed?.toss).toBe('IND won toss & bat');
+    expect(parsed?.powerplay).toBe('PP1: 54/1');
+    expect(parsed?.partnership).toBe('42*(21)');
     expect(parsed?.recentBalls).toEqual(['1', '4', '0', '6']);
   });
 });

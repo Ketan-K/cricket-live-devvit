@@ -35,6 +35,9 @@ export interface MatchState {
   target?: number;
   runRate: string;
   requiredRunRate?: string;
+  toss?: string;
+  powerplay?: string;
+  partnership?: string;
   striker: string;
   nonStriker: string;
   bowler: string;

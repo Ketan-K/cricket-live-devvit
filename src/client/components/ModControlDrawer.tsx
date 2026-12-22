@@ -73,7 +73,11 @@ export function ModControlDrawer({
   const [overs, setOvers] = useState(state.overs);
   const [target, setTarget] = useState(state.target ? String(state.target) : '');
   const [striker, setStriker] = useState(state.striker);
+  const [nonStriker, setNonStriker] = useState(state.nonStriker);
   const [bowler, setBowler] = useState(state.bowler);
+  const [toss, setToss] = useState(state.toss ?? '');
+  const [powerplay, setPowerplay] = useState(state.powerplay ?? '');
+  const [partnership, setPartnership] = useState(state.partnership ?? '');
   const [headline, setHeadline] = useState(state.headline);
 
   const [pollQuestion, setPollQuestion] = useState('');
@@ -105,7 +109,11 @@ export function ModControlDrawer({
         overs: nextOvers,
         target: target.trim() ? Number.parseInt(target, 10) : undefined,
         striker: striker.trim(),
+        nonStriker: nonStriker.trim(),
         bowler: bowler.trim(),
+        toss: toss.trim() || undefined,
+        powerplay: powerplay.trim() || undefined,
+        partnership: partnership.trim() || undefined,
         headline: headline.trim(),
         recentBalls: nextBalls,
       });
@@ -127,7 +135,11 @@ export function ModControlDrawer({
         overs: overs.trim() || '0.0',
         target: target.trim() ? Number.parseInt(target, 10) : undefined,
         striker: striker.trim(),
+        nonStriker: nonStriker.trim(),
         bowler: bowler.trim(),
+        toss: toss.trim() || undefined,
+        powerplay: powerplay.trim() || undefined,
+        partnership: partnership.trim() || undefined,
         headline: headline.trim(),
       });
     } finally {
@@ -262,7 +274,7 @@ export function ModControlDrawer({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <input
             type="text"
             placeholder="Striker (e.g. SKY 42*)"
@@ -272,9 +284,40 @@ export function ModControlDrawer({
           />
           <input
             type="text"
+            placeholder="Non-striker (e.g. Gill 28)"
+            value={nonStriker}
+            onChange={(e) => setNonStriker(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+          />
+          <input
+            type="text"
             placeholder="Bowler (e.g. Bumrah 2/18)"
             value={bowler}
             onChange={(e) => setBowler(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <input
+            type="text"
+            placeholder="Toss (e.g. IND won & bat)"
+            value={toss}
+            onChange={(e) => setToss(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+          />
+          <input
+            type="text"
+            placeholder="PP (e.g. PP1 52/1)"
+            value={powerplay}
+            onChange={(e) => setPowerplay(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+          />
+          <input
+            type="text"
+            placeholder="P'ship (e.g. 48*(26))"
+            value={partnership}
+            onChange={(e) => setPartnership(e.target.value)}
             className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
           />
         </div>

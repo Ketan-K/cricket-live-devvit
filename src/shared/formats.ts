@@ -141,3 +141,22 @@ export function getTeamFlag(codeOrName: string): string {
   const key = codeOrName.trim().toUpperCase();
   return TEAM_FLAG_MAP[key] ?? '🏏';
 }
+
+/**
+ * Computes the current Powerplay / match phase badge from overs & format.
+ */
+export function getMatchPhaseLabel(overs: string, format: MatchFormat): string | undefined {
+  const dec = oversToDecimal(overs);
+  if (dec <= 0) return undefined;
+  const ppOvers = MATCH_FORMATS[format].powerplayOvers;
+  if (ppOvers > 0 && dec <= ppOvers) {
+    return `PP1 (1–${ppOvers})`;
+  }
+  if (format === 'T20' && dec > 15) {
+    return 'Death Overs';
+  }
+  if (format === 'ODI' && dec > 40) {
+    return 'Death Overs';
+  }
+  return 'Middle Overs';
+}
