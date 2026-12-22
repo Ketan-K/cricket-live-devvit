@@ -2,6 +2,12 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.5.0] - 2026-12-22
+### Fixed (r/Devvit App Review — Inline Scroll Trap)
+- Added `expanded` entrypoint (`inline: false`) in `devvit.json` and wired `getWebViewMode()` + `requestExpandedMode()` in `src/client/App.tsx`.
+- Locked Inline mode to `h-screen overflow-hidden` with compact `ScoreboardHeader`, 1-tap Cheer Bar, Stadium Reactions, 1 featured poll, and `"Open Full Match Arena"` button.
+- Removed all `overflow-x-auto` horizontal scroll containers from `ScoreboardHeader` and `FanDugoutTab` (replaced with `flex-wrap`).
+
 ## [0.4.2] - 2026-12-22
 ### Added
 - Created custom vector SVG cricket icons (`CricketBatIcon`, `CricketBallIcon`, `CricketStumpsIcon`) in `src/client/components/CricketIcons.tsx` and integrated them into `ScoreboardHeader` and the Stadium Reactions Bar.

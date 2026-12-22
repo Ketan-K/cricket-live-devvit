@@ -8,7 +8,8 @@ interface ScoreboardHeaderProps {
   state: MatchState;
   connected: boolean;
   isMod: boolean;
-  onToggleModDrawer: () => void;
+  compact?: boolean;
+  onToggleModDrawer: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 const BALL_STYLES: Record<string, string> = {
@@ -30,6 +31,7 @@ export function ScoreboardHeader({
   state,
   connected,
   isMod,
+  compact = false,
   onToggleModDrawer,
 }: ScoreboardHeaderProps) {
   const batting = state.battingTeam === 'A' ? config.teamA : config.teamB;
@@ -154,11 +156,11 @@ export function ScoreboardHeader({
         </div>
       </div>
 
-      {/* Recent Balls + Headline */}
+      {/* Recent Balls + Headline (zero horizontal scroll) */}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         {state.recentBalls.length > 0 ? (
-          <div className="flex items-center gap-1 overflow-x-auto">
-            {state.recentBalls.slice(-10).map((ball, idx) => (
+          <div className="flex flex-wrap items-center gap-1">
+            {state.recentBalls.slice(compact ? -6 : -10).map((ball, idx) => (
               <span
                 key={`${idx}-${ball}`}
                 className={`inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 text-[11px] tabular-nums ${

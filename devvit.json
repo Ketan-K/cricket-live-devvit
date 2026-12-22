@@ -20,6 +20,11 @@
         "entry": "index.html",
         "height": "tall",
         "inline": true
+      },
+      "expanded": {
+        "entry": "expanded.html",
+        "height": "tall",
+        "inline": false
       }
     }
   },

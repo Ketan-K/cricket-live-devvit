@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import { connectRealtime, disconnectRealtime } from '@devvit/web/client';
+import {
+  addWebViewModeListener,
+  connectRealtime,
+  disconnectRealtime,
+  getWebViewMode,
+  removeWebViewModeListener,
+  requestExpandedMode,
+} from '@devvit/web/client';
 import type { JsonValue } from '@devvit/web/shared';
-import { Sparkles } from 'lucide-react';
+import { Maximize2, Sparkles } from 'lucide-react';
 import { getTeamFlag, toRealtimeChannel } from '../shared/formats';
 import type {
   MatchSnapshot,
@@ -34,9 +41,41 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'polls' | 'dugout'>('polls');
   const [showModDrawer, setShowModDrawer] = useState(false);
   const [sparkle, setSparkle] = useState<SparkleTrigger | null>(null);
+  const [isInline, setIsInline] = useState<boolean>(() => {
+    if ((window as unknown as { __CP_MODE__?: string }).__CP_MODE__ === 'expanded') {
+      return false;
+    }
+    try {
+      return getWebViewMode() === 'inline';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if ((window as unknown as { __CP_MODE__?: string }).__CP_MODE__ === 'expanded') {
+      setIsInline(false);
+      return;
+    }
+    const listener = (mode: 'inline' | 'expanded') => {
+      setIsInline(mode === 'inline');
+    };
+    addWebViewModeListener(listener);
+    return () => {
+      removeWebViewModeListener(listener);
+    };
+  }, []);
 
   function fireSparkle(kind: SparkleTrigger['kind'], color?: string) {
     setSparkle({ id: Date.now() + Math.random(), kind, color });
+  }
+
+  function handleOpenExpanded(e: React.MouseEvent<HTMLButtonElement>) {
+    try {
+      requestExpandedMode(e.nativeEvent, 'expanded');
+    } catch {
+      // Fallback for non-Devvit browser preview
+    }
   }
 
   function showToast(msg: string) {
@@ -297,6 +336,113 @@ export default function App() {
 
   const totalCheers = snapshot.cheers.teamA + snapshot.cheers.teamB;
   const teamACheerPct = totalCheers > 0 ? Math.round((snapshot.cheers.teamA / totalCheers) * 100) : 50;
+  const featuredPolls = snapshot.polls.slice(0, 1);
+
+  if (isInline) {
+    return (
+      <main className="mx-auto flex h-screen max-w-2xl flex-col justify-between overflow-hidden p-2.5">
+        <SparkleBurst trigger={sparkle} />
+
+        <div className="space-y-2">
+          <ScoreboardHeader
+            config={snapshot.config}
+            state={snapshot.state}
+            connected={connected}
+            isMod={snapshot.viewer.isMod}
+            compact
+            onToggleModDrawer={handleOpenExpanded}
+          />
+
+          {/* 1-Tap Cheer Bar + Tug-of-War */}
+          <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCheer('A')}
+                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
+                style={{
+                  borderColor: `${snapshot.config.teamA.color}88`,
+                  backgroundColor: `${snapshot.config.teamA.color}28`,
+                }}
+              >
+                <span aria-hidden="true">{getTeamFlag(snapshot.config.teamA.code)}</span>
+                <span>
+                  {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCheer('B')}
+                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
+                style={{
+                  borderColor: `${snapshot.config.teamB.color}88`,
+                  backgroundColor: `${snapshot.config.teamB.color}28`,
+                }}
+              >
+                <span aria-hidden="true">{getTeamFlag(snapshot.config.teamB.code)}</span>
+                <span>
+                  {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
+                </span>
+              </button>
+            </div>
+            <div
+              className="h-1.5 w-full overflow-hidden rounded-full opacity-90"
+              style={{ backgroundColor: snapshot.config.teamB.color }}
+            >
+              <div
+                className="h-full transition-all duration-300"
+                style={{
+                  width: `${teamACheerPct}%`,
+                  backgroundColor: snapshot.config.teamA.color,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* 1-Tap Stadium Reactions Row */}
+          <div className="grid grid-cols-5 gap-1.5">
+            {STADIUM_REACTIONS.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => void handleReaction(r.id)}
+                className="flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-1.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-500/40 hover:bg-slate-800 active:scale-95 transition cursor-pointer tabular-nums"
+                title={r.label}
+              >
+                {r.id === 'sixer' ? (
+                  <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400" />
+                ) : r.id === 'wicket' ? (
+                  <CricketStumpsIcon className="h-3.5 w-3.5 text-rose-400" />
+                ) : (
+                  <span>{r.emoji}</span>
+                )}
+                <span className="text-slate-400">{snapshot.reactions?.[r.id] ?? 0}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Single Featured Poll (fits cleanly inside inline height) */}
+          {featuredPolls.length > 0 ? (
+            <LivePollsTab polls={featuredPolls} compact onVote={handlePollVote} />
+          ) : (
+            <div className="rounded-xl border border-slate-800/90 bg-slate-900/70 px-3 py-2.5 text-center text-[11px] text-slate-400">
+              Live polls &amp; MVP voting open in the Full Match Arena
+            </div>
+          )}
+        </div>
+
+        {/* Expand CTA */}
+        <button
+          type="button"
+          onClick={handleOpenExpanded}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-lg hover:bg-emerald-400 active:scale-[0.99] transition cursor-pointer"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+          Open Full Match Arena (All Polls, Momentum &amp; MVP)
+        </button>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-2xl space-y-2.5 p-2.5 sm:p-3">

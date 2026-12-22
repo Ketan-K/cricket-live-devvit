@@ -3,10 +3,11 @@ import type { PollWithCounts } from '../../shared/types';
 
 interface LivePollsTabProps {
   polls: PollWithCounts[];
+  compact?: boolean;
   onVote: (pollId: string, optionId: string) => Promise<void>;
 }
 
-export function LivePollsTab({ polls, onVote }: LivePollsTabProps) {
+export function LivePollsTab({ polls, compact = false, onVote }: LivePollsTabProps) {
   if (polls.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-5 text-center">
@@ -28,7 +29,9 @@ export function LivePollsTab({ polls, onVote }: LivePollsTabProps) {
         return (
           <div
             key={poll.pollId}
-            className="rounded-2xl border border-slate-800/90 bg-slate-900/85 p-3.5"
+            className={`rounded-2xl border border-slate-800/90 bg-slate-900/85 ${
+              compact ? 'p-2.5' : 'p-3.5'
+            }`}
           >
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-xs sm:text-sm font-bold text-white leading-snug">
@@ -46,8 +49,8 @@ export function LivePollsTab({ polls, onVote }: LivePollsTabProps) {
               </span>
             </div>
 
-            <div className="mt-2.5 space-y-1.5">
-              {poll.options.map((opt) => {
+            <div className={compact ? 'mt-1.5 space-y-1' : 'mt-2.5 space-y-1.5'}>
+              {poll.options.slice(0, compact ? 3 : 4).map((opt) => {
                 const count = poll.counts[opt.id] ?? 0;
                 const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
                 const isSelected = poll.userVote === opt.id;
@@ -58,7 +61,9 @@ export function LivePollsTab({ polls, onVote }: LivePollsTabProps) {
                     type="button"
                     disabled={isClosed}
                     onClick={() => void onVote(poll.pollId, opt.id)}
-                    className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition active:scale-[0.99] ${
+                    className={`relative w-full overflow-hidden rounded-xl border px-3 ${
+                      compact ? 'py-1.5' : 'py-2'
+                    } text-left text-xs transition active:scale-[0.99] ${
                       isSelected
                         ? 'border-emerald-400/80 bg-emerald-500/10 text-white'
                         : 'border-slate-800 bg-slate-950/65 text-slate-200 hover:border-slate-700'
@@ -86,9 +91,11 @@ export function LivePollsTab({ polls, onVote }: LivePollsTabProps) {
               })}
             </div>
 
-            <div className="mt-2 text-[10px] font-medium text-slate-500 tabular-nums">
-              {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} • 1-tap to vote or switch
-            </div>
+            {!compact && (
+              <div className="mt-2 text-[10px] font-medium text-slate-500 tabular-nums">
+                {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} • 1-tap to vote or switch
+              </div>
+            )}
           </div>
         );
       })}

@@ -67,6 +67,10 @@ cricket-live-devvit/
 
 ---
 
+- **Inline vs Expanded View Modes (`devvit.json` + `getWebViewMode()`):**
+  - `default` (`inline: true`, `height: "tall"`): Locked to `h-screen overflow-hidden` with zero horizontal/vertical scroll traps; renders compact `ScoreboardHeader`, 1-tap Cheer Bar, Stadium Reactions, top featured poll, and `"Open Full Match Arena"` CTA (`requestExpandedMode(event, 'expanded')`).
+  - `expanded` (`inline: false`): Full scrollable Match Arena hosting all Live Polls, Fan Dugout & MVP voting, Over-by-Over Momentum, Supporter Gold Perks, and `ModControlDrawer`.
+
 ## 3. Multi-Event Data Model (`src/shared/types.ts`)
 
 Every event is isolated by `matchId` (e.g., `2026-12-22-ind-vs-sl-t20`).

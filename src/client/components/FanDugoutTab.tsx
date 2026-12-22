@@ -82,13 +82,13 @@ export function FanDugoutTab({
         </div>
       </section>
 
-      {/* Over-by-Over Momentum */}
+      {/* Over-by-Over Momentum (flex-wrap, no horizontal scroll trap) */}
       {momentum.length > 0 && (
         <section className="rounded-2xl border border-slate-800/90 bg-slate-900/85 p-3.5">
           <h3 className="text-xs sm:text-sm font-bold text-white">Over-by-Over Momentum</h3>
-          <div className="mt-2.5 flex items-end gap-1.5 h-16 overflow-x-auto pb-1">
-            {momentum.map((ov) => {
-              const heightPct = Math.min(100, Math.max(18, ov.runs * 5));
+          <div className="mt-2.5 flex flex-wrap items-end gap-1.5 pb-1">
+            {momentum.slice(-12).map((ov) => {
+              const heightPx = Math.min(48, Math.max(10, ov.runs * 3));
               return (
                 <div key={ov.over} className="flex flex-col items-center gap-0.5 min-w-5">
                   <span className="text-[10px] text-slate-400 tabular-nums">{ov.runs}</span>
@@ -96,7 +96,7 @@ export function FanDugoutTab({
                     className={`w-3.5 rounded-t ${
                       ov.wickets > 0 ? 'bg-rose-500/85' : 'bg-emerald-500/80'
                     }`}
-                    style={{ height: `${heightPct}%` }}
+                    style={{ height: `${heightPx}px` }}
                     title={`Over ${ov.over}: ${ov.runs} runs, ${ov.wickets} wkts`}
                   />
                   <span className="text-[10px] text-slate-500 tabular-nums">{ov.over}</span>
