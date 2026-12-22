@@ -2,6 +2,10 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.7.1] - 2026-12-22
+### Added
+- Deployed CreasePulse API to `https://cricket-live-devvit-vercel-api.vercel.app` and added `cricket-live-devvit-vercel-api.vercel.app` to `devvit.json` `permissions.http.domains`.
+
 ## [0.7.0] - 2026-12-22
 ### Added
 - Built standalone `vercel-api/` serverless cricket proxy (`api/matches/[id].ts`, `vercel.json`, `README.md`) normalizing CricAPI `match_info` + `match_scorecard` into CreasePulse JSON with Edge caching.

@@ -5,7 +5,10 @@
     "realtime": true,
     "http": {
       "enable": true,
-      "domains": ["api.cricapi.com"]
+      "domains": [
+        "api.cricapi.com",
+        "cricket-live-devvit-vercel-api.vercel.app"
+      ]
     },
     "payments": false,
     "reddit": {

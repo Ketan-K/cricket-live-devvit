@@ -1,9 +1,3 @@
 {
-  "version": 2,
-  "routes": [
-    {
-      "src": "/api/matches/(.*)",
-      "dest": "/api/matches/[id].ts"
-    }
-  ]
+  "version": 2
 }

@@ -32,8 +32,10 @@ interface CricApiBowler {
  * combine cricket data providers here without waiting for Reddit re-approval.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const matchId = String(req.query.id ?? '').trim();
-  if (!matchId) {
+  const pathMatchId = req.url?.split('?')[0]?.split('/').filter(Boolean).pop() ?? '';
+  const rawId = Array.isArray(req.query.id) ? req.query.id[0] : req.query.id;
+  const matchId = String(rawId || pathMatchId).trim();
+  if (!matchId || matchId === 'matches') {
     return res.status(400).json({ error: 'Missing match id' });
   }
 
