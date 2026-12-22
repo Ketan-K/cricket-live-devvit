@@ -3,7 +3,6 @@
   "permissions": {
     "redis": true,
     "realtime": true,
-    "settings": true,
     "http": {
       "enable": true,
       "domains": ["api.cricapi.com"]
