@@ -1,0 +1,147 @@
+# Architecture — Multi-Event Cricket Live Match Center
+
+## 1. High-Level System Overview
+
+`cricket-live-devvit` is a **Reddit Devvit Web** application (`@devvit/web` v0.15.9) that turns any Reddit post into a real-time, interactive Cricket Match Center, Live Polling Arena, and Fan Dugout.
+
+```mermaid
+flowchart LR
+  User["Redditors (Post Webview)"] -->|1-tap Votes, Cheers, MVP| Client["React + Tailwind + connectRealtime"]
+  Mod["Subreddit Mod / Owner"] -->|Live Score & Poll Controls| Client
+  Client -->|HTTP /api/*| Server["Hono Server (@devvit/web/server)"]
+  Server -->|Read / Write| Redis["Devvit Redis (match:{matchId}:*)"]
+  Server -->|Broadcast Deltas| Realtime["Devvit Realtime (channel: match:{matchId})"]
+  Realtime -->|Live Push| Client
+  Scheduler["Devvit Scheduler"] -->|Periodic Sync| Server
+  Server -->|Optional Pluggable Feed| ExtAPI["External Cricket API (Allowlisted)"]
+```
+
+---
+
+## 2. Directory Structure
+
+```text
+cricket-live-devvit/
+├── AGENTS.md                  # Always-on project & agent rules
+├── devvit.json                # Devvit v1 config (creasepulse, redis, realtime, menu, forms)
+├── package.json
+├── tsconfig.json              # Server, shared & test TypeScript config
+├── tsconfig.client.json       # Client TypeScript config (browser customConditions)
+├── vite.client.config.ts      # React + Tailwind v4 client bundle -> dist/client
+├── vite.server.config.ts      # Hono SSR server bundle -> dist/server/index.cjs
+├── docs/
+│   ├── ARCHITECTURE.md        # System design, Redis keyspace, API & Realtime contracts
+│   ├── MONETIZATION.md        # DQE strategy & @devvit/payments Gold SKU architecture
+│   ├── RUNBOOK.md             # Reddit setup, playtest, and live match-day ops
+│   └── CHANGELOG.md           # Versioned history of all changes
+├── tests/
+│   └── formats.test.ts        # Unit tests for cricket overs & run-rate math
+└── src/
+    ├── shared/
+    │   ├── types.ts           # MatchConfig, MatchState, Poll, CheerStats, RealtimeEvent
+    │   └── formats.ts         # Format rules (T20, ODI, TEST) + CRR/RRR math
+    ├── server/
+    │   ├── index.ts           # Hono routes, Devvit menu & createMatchForm handlers
+    │   ├── adapters/          # FeedAdapter, ModControlAdapter, ExternalApiAdapter
+    │   ├── services/          # AuthService, MatchService, PollService, DugoutService
+    │   └── monetization/      # GoldService (feature-flagged Gold SKUs)
+    └── client/
+        ├── App.tsx            # Match Center shell + connectRealtime subscription
+        └── components/        # ScoreboardHeader, LivePollsTab, FanDugoutTab, ModControlDrawer
+```
+
+### Server HTTP Endpoints (`src/server/index.ts`)
+
+| Method | Path | Auth | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/match/snapshot` | Public | Returns full `MatchSnapshot` for `context.postId` |
+| `POST` | `/api/match/poll/vote` | Reddit User | Casts/updates 1-tap poll vote & broadcasts `POLL_VOTE` |
+| `POST` | `/api/match/dugout/cheer` | Public | Increments team cheer & broadcasts `CHEER_BURST` |
+| `POST` | `/api/match/mvp/vote` | Reddit User | Casts/updates MVP vote & broadcasts `MVP_UPDATE` |
+| `POST` | `/api/mod/score` | Subreddit Mod | Updates live score/balls & broadcasts `SCORE_UPDATE` |
+| `POST` | `/api/mod/poll/create` | Subreddit Mod | Opens a new live poll & broadcasts `POLL_OPEN` |
+| `POST` | `/api/mod/poll/close` | Subreddit Mod | Closes an active poll & broadcasts `POLL_CLOSE` |
+| `POST` | `/internal/menu/create-match` | Subreddit Mod | Opens `createMatchForm` modal in Reddit |
+| `POST` | `/internal/form/create-match` | Subreddit Mod | Creates match in Redis, submits custom post, binds `postId` |
+
+---
+
+## 3. Multi-Event Data Model (`src/shared/types.ts`)
+
+Every event is isolated by `matchId` (e.g., `2026-12-22-ind-vs-sl-t20`).
+
+### `MatchConfig`
+- `matchId`: string (unique slug)
+- `title`: string (e.g., `"IND vs SL — 1st T20I"`)
+- `series`: string (e.g., `"Sri Lanka Tour of India 2026"`)
+- `format`: `'T20' | 'ODI' | 'TEST'`
+- `teamA`: `{ code: string; name: string; color: string }` (e.g., `{ code: 'IND', name: 'India', color: '#0070f3' }`)
+- `teamB`: `{ code: string; name: string; color: string }` (e.g., `{ code: 'SL', name: 'Sri Lanka', color: '#003580' }`)
+- `squadA` / `squadB`: string[] (used for MVP voting & player callouts)
+- `feedMode`: `'MOD_CONTROL' | 'EXTERNAL_API'`
+- `externalMatchId?`: string
+
+### `MatchState`
+- `status`: `'UPCOMING' | 'LIVE' | 'INNINGS_BREAK' | 'COMPLETED'`
+- `innings`: `1 | 2`
+- `battingTeam`: `'A' | 'B'`
+- `runs`: number
+- `wickets`: number
+- `overs`: string (e.g., `"14.3"`)
+- `target?`: number (set in 2nd innings)
+- `runRate`: string
+- `requiredRunRate?`: string
+- `striker`: string (e.g., `"Suryakumar Yadav 42*(21)"`)
+- `nonStriker`: string
+- `bowler`: string (e.g., `"Wanindu Hasaranga 2/24 (3.3)"`)
+- `recentBalls`: string[] (last 12 balls, e.g., `["1", "4", "W", "0", "6", "2"]`)
+- `headline`: string (short live commentary ticker)
+- `updatedAt`: number (epoch ms)
+
+---
+
+## 4. Redis Keyspace Specification
+
+All keys are prefixed cleanly to prevent collisions across matches and subreddits:
+
+| Key Pattern | Type | Purpose |
+| :--- | :--- | :--- |
+| `post:{postId}:matchId` | String | Maps a Reddit post to its `matchId`. |
+| `events:index` | Hash | `matchId -> JSON(MatchConfig)` for listing active/past events. |
+| `match:{matchId}:state` | String (JSON) | Current `MatchState` snapshot. |
+| `match:{matchId}:momentum` | String (JSON) | Array of over-by-over summaries (`{ over, runs, wickets }`). |
+| `match:{matchId}:polls:list` | String (JSON) | Array of poll metadata (`pollId`, `question`, `options`, `status`). |
+| `match:{matchId}:poll:{pollId}:counts` | Hash | `optionId -> count` atomic vote tallies. |
+| `match:{matchId}:poll:{pollId}:voters` | Hash | `username -> optionId` (deduplicates votes per user). |
+| `match:{matchId}:mvp:counts` | Hash | `playerName -> count` MVP vote tallies. |
+| `match:{matchId}:mvp:voters` | Hash | `username -> playerName` (1 MVP vote per user, changeable). |
+| `match:{matchId}:cheers` | Hash | `teamA -> count`, `teamB -> count` (1-tap Fan Dugout cheers). |
+| `config:payments_enabled` | String | `'true' | 'false'` feature flag for Reddit Gold IAP. |
+
+---
+
+## 5. Realtime Channel & Event Contract
+
+Channel name: **`match_<sanitized_matchId>`** (generated via `toRealtimeChannel(matchId)` — Devvit Realtime only permits `[a-zA-Z0-9_]`).
+
+| Event Type | Payload | Triggered By |
+| :--- | :--- | :--- |
+| `SCORE_UPDATE` | `{ state: MatchState, momentum?: OverSummary[] }` | Mod Control Drawer or External API sync |
+| `POLL_OPEN` | `{ poll: Poll }` | Mod opens a new live poll |
+| `POLL_CLOSE` | `{ pollId: string }` | Mod closes a poll |
+| `POLL_VOTE` | `{ pollId: string, counts: Record<string, number> }` | Any fan votes in a poll |
+| `MVP_UPDATE` | `{ counts: Record<string, number> }` | Any fan votes for Match MVP |
+| `CHEER_BURST` | `{ teamA: number, teamB: number }` | Any fan taps team cheer in Fan Dugout |
+
+---
+
+## 6. Hybrid Feed Adapter Design
+
+```typescript
+export interface FeedAdapter {
+  readonly mode: 'MOD_CONTROL' | 'EXTERNAL_API';
+  fetchLatestState(config: MatchConfig): Promise<Partial<MatchState> | null>;
+}
+```
+- **`ModControlAdapter`**: Reads/writes directly from Redis via authenticated mod endpoints (`POST /api/mod/match/:matchId/score`). Zero external dependencies.
+- **`ExternalApiAdapter`**: Polls an allowlisted external cricket API (`GET https://...`) inside a Devvit `scheduler` job, caches the response for 15–30s in Redis, and normalizes it into `MatchState`.

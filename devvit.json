@@ -1,0 +1,58 @@
+{
+  "name": "creasepulse",
+  "permissions": {
+    "redis": true,
+    "realtime": true,
+    "http": {
+      "enable": false,
+      "domains": []
+    },
+    "payments": false,
+    "reddit": {
+      "enable": true,
+      "scope": "moderator"
+    }
+  },
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "entry": "index.html",
+        "height": "tall",
+        "inline": true
+      }
+    }
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Create CreasePulse Match Center",
+        "description": "Launch a live cricket match center, polls, and fan dugout post",
+        "forUserType": "moderator",
+        "location": ["subreddit"],
+        "endpoint": "/internal/menu/create-match"
+      }
+    ]
+  },
+  "forms": {
+    "createMatchForm": "/internal/form/create-match"
+  },
+  "scripts": {
+    "build": "npm run build:client && npm run build:server",
+    "dev": "devvit playtest"
+  },
+  "dev": {
+    "subreddit": "CreasePulseTest"
+  },
+  "sourceIgnores": [
+    "dist/**",
+    "node_modules/**",
+    ".git/**",
+    "docs/**",
+    "tests/**"
+  ]
+}
