@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { ReactionType } from '../../shared/types';
 
 export interface SparkleTrigger {
@@ -8,17 +8,25 @@ export interface SparkleTrigger {
 }
 
 const PARTICLES_BY_KIND: Record<SparkleTrigger['kind'], string[]> = {
-  cheerA: ['✨', '🔥', '💙', '⚡', '🏏'],
-  cheerB: ['✨', '🔥', '💜', '⚡', '🏏'],
-  six: ['💥', '✨', '6️⃣', '🔥', '🚀'],
-  four: ['✨', '4️⃣', '⚡', '🏏'],
-  wicket: ['🎯', '🔥', '⚡', '💥'],
-  vote: ['✨', '⚡', '✅'],
-  fire: ['🔥', '✨', '🔥', '⚡'],
-  sixer: ['🚀', '6️⃣', '💥', '✨'],
-  clap: ['👏', '✨', '🙌', '🏏'],
-  clutch: ['😱', '⚡', '💎', '✨'],
+  cheerA: ['🔥', '⚡', '🏏', '✨', '💙'],
+  cheerB: ['🔥', '⚡', '🏏', '✨', '💜'],
+  six: ['6️⃣', '🚀', '💥', '🔥', '✨'],
+  four: ['4️⃣', '⚡', '💥', '✨'],
+  wicket: ['🎯', '💥', '🔥', '⚡'],
+  vote: ['✅', '✨', '⚡'],
+  fire: ['🔥', '🔥', '⚡', '✨'],
+  sixer: ['🚀', '6️⃣', '💥', '🔥'],
+  clap: ['👏', '🙌', '✨', '🏏'],
+  clutch: ['😱', '⚡', '💎', '🔥'],
 };
+
+const OFFSETS = [
+  { tx: '-28px', rot: '-14deg' },
+  { tx: '-10px', rot: '10deg' },
+  { tx: '12px', rot: '-8deg' },
+  { tx: '28px', rot: '16deg' },
+  { tx: '0px', rot: '-12deg' },
+];
 
 interface SparkleBurstProps {
   trigger: SparkleTrigger | null;
@@ -30,7 +38,7 @@ export function SparkleBurst({ trigger }: SparkleBurstProps) {
   useEffect(() => {
     if (!trigger) return;
     setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), 850);
+    const timer = window.setTimeout(() => setVisible(false), 900);
     return () => window.clearTimeout(timer);
   }, [trigger]);
 
@@ -42,21 +50,26 @@ export function SparkleBurst({ trigger }: SparkleBurstProps) {
     <div
       key={trigger.id}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 top-12 z-50 flex justify-center overflow-visible"
+      className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex justify-center overflow-visible"
     >
-      <div className="relative h-20 w-72">
+      <div className="relative h-24 w-72">
         {symbols.map((sym, i) => {
-          const leftPct = 12 + i * 18;
-          const delayMs = i * 45;
+          const leftPct = 15 + i * 17;
+          const delayMs = i * 40;
+          const offset = OFFSETS[i % OFFSETS.length]!;
           return (
             <span
               key={`${trigger.id}-${i}`}
-              className="cp-sparkle-particle absolute bottom-0 text-base sm:text-lg select-none"
-              style={{
-                left: `${leftPct}%`,
-                animationDelay: `${delayMs}ms`,
-                textShadow: trigger.color ? `0 0 12px ${trigger.color}` : undefined,
-              }}
+              className="cp-sparkle-particle absolute bottom-0 text-lg sm:text-xl select-none"
+              style={
+                {
+                  left: `${leftPct}%`,
+                  animationDelay: `${delayMs}ms`,
+                  '--cp-tx': offset.tx,
+                  '--cp-rot': offset.rot,
+                  textShadow: trigger.color ? `0 0 12px ${trigger.color}` : undefined,
+                } as CSSProperties
+              }
             >
               {sym}
             </span>

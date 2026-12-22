@@ -55,6 +55,7 @@ cricket-live-devvit/
 | Method | Path | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/match/snapshot` | Public | Returns full `MatchSnapshot` for `context.postId` |
+| `GET` | `/api/match/scorecards` | Public | Returns `InningsScorecard[]` when updated out-of-band |
 | `POST` | `/api/match/poll/vote` | Reddit User | Casts/updates 1-tap poll vote & broadcasts `POLL_VOTE` |
 | `POST` | `/api/match/dugout/cheer` | Public | Increments team cheer & broadcasts `CHEER_BURST` |
 | `POST` | `/api/match/dugout/react` | Public | Increments stadium reaction (`fire`\|`sixer`\|`wicket`\|`clap`\|`clutch`) & broadcasts `REACTION_BURST` |
@@ -88,22 +89,28 @@ Every event is isolated by `matchId` (e.g., `2026-12-22-ind-vs-sl-t20`).
 - `feedMode`: `'MOD_CONTROL' | 'EXTERNAL_API'`
 - `externalMatchId?`: string
 
-### `MatchState`
+### `LiveTickerState` & `MatchState`
 - `status`: `'UPCOMING' | 'LIVE' | 'INNINGS_BREAK' | 'COMPLETED'`
-- `innings`: `1 | 2`
+- `innings`: `number` (1–2 for T20/ODI, 1–4 for Test)
 - `battingTeam`: `'A' | 'B'`
 - `runs`: number
 - `wickets`: number
+- `ballsBowled`: number (canonical legal deliveries bowled, e.g. `87`)
 - `overs`: string (e.g., `"14.3"`)
 - `target?`: number (set in 2nd innings)
+- `inningsSummaries?`: `Array<{ innings: number; teamCode: string; score: string }>`
 - `runRate`: string
 - `requiredRunRate?`: string
 - `striker`: string (e.g., `"Suryakumar Yadav 42*(21)"`)
 - `nonStriker`: string
 - `bowler`: string (e.g., `"Wanindu Hasaranga 2/24 (3.3)"`)
 - `recentBalls`: string[] (last 12 balls, e.g., `["1", "4", "W", "0", "6", "2"]`)
+- `recentBallEvents?`: `Array<{ over: number; label: string; isLegal: boolean }>`
+- `winProbability?`: `{ teamA: number; teamB: number; source?: 'FEED' | 'MODEL' }`
 - `headline`: string (short live commentary ticker)
+- `version?`: number (monotonic ticker version used to drop out-of-order Realtime events)
 - `updatedAt`: number (epoch ms)
+- `MatchState` extends `LiveTickerState` with separately-stored `scorecards?: InningsScorecard[]` and `commentary?: CommentaryEntry[]`.
 
 ---
 
@@ -115,8 +122,11 @@ All keys are prefixed cleanly to prevent collisions across matches and subreddit
 | :--- | :--- | :--- |
 | `post:{postId}:matchId` | String | Maps a Reddit post to its `matchId`. |
 | `events:index` | Hash | `matchId -> JSON(MatchConfig)` for listing active/past events. |
-| `match:{matchId}:state` | String (JSON) | Current `MatchState` snapshot. |
-| `match:{matchId}:momentum` | String (JSON) | Array of over-by-over summaries (`{ over, runs, wickets }`). |
+| `events:active` | Hash | `matchId -> "1"` for active (non-completed) matches synced by the scheduler. |
+| `match:{matchId}:ticker` | String (JSON) | High-frequency `LiveTickerState` snapshot (score, overs, active batters/bowler). |
+| `match:{matchId}:scorecards` | String (JSON) | Full `InningsScorecard[]` tables, stored & fetched separately from ticker updates. |
+| `match:{matchId}:commentary` | String (JSON) | Bounded `CommentaryEntry[]` list (latest 40 entries). |
+| `match:{matchId}:momentum` | String (JSON) | Array of per-innings over summaries (`{ innings, over, runs, wickets }`). |
 | `match:{matchId}:polls:list` | String (JSON) | Array of poll metadata (`pollId`, `question`, `options`, `status`). |
 | `match:{matchId}:poll:{pollId}:counts` | Hash | `optionId -> count` atomic vote tallies. |
 | `match:{matchId}:poll:{pollId}:voters` | Hash | `username -> optionId` (deduplicates votes per user). |
@@ -134,7 +144,7 @@ Channel name: **`match_<sanitized_matchId>`** (generated via `toRealtimeChannel(
 
 | Event Type | Payload | Triggered By |
 | :--- | :--- | :--- |
-| `SCORE_UPDATE` | `{ state: MatchState, momentum?: OverSummary[] }` | Mod Control Drawer or External API sync |
+| `SCORE_UPDATE` | `{ ticker: LiveTickerState, newCommentary?: CommentaryEntry[], momentumDelta?: OverSummary, scorecardsUpdated?: boolean }` | Mod Control Drawer or External API sync |
 | `POLL_OPEN` | `{ poll: Poll }` | Mod opens a new live poll |
 | `POLL_CLOSE` | `{ pollId: string }` | Mod closes a poll |
 | `POLL_VOTE` | `{ pollId: string, counts: Record<string, number> }` | Any fan votes in a poll |

@@ -1,7 +1,12 @@
-import { Radio, Shield } from 'lucide-react';
-import { getMatchPhaseLabel, getTeamFlag } from '../../shared/formats';
-import type { MatchConfig, MatchState } from '../../shared/types';
-import { CricketBallIcon, CricketBatIcon, CricketStumpsIcon } from './CricketIcons';
+import { useEffect, useRef, useState } from 'react';
+import { Clock, Shield, Trophy } from 'lucide-react';
+import {
+  computeChaseEquation,
+  computeMatchTension,
+  getTeamFlag,
+} from '../../shared/formats';
+import type { BatterScore, BowlerScore, MatchConfig, MatchState } from '../../shared/types';
+import { CricketBallIcon, CricketBatIcon } from './CricketIcons';
 
 interface ScoreboardHeaderProps {
   config: MatchConfig;
@@ -12,19 +17,48 @@ interface ScoreboardHeaderProps {
   onToggleModDrawer: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
-const BALL_STYLES: Record<string, string> = {
-  '4': 'bg-sky-500/20 text-sky-300 border-sky-400/50 font-bold',
-  '6': 'bg-emerald-500/25 text-emerald-300 border-emerald-400/60 font-extrabold',
-  W: 'bg-rose-500/25 text-rose-300 border-rose-400/60 font-extrabold',
-  '0': 'bg-slate-800/90 text-slate-400 border-slate-700',
-  '•': 'bg-slate-800/90 text-slate-400 border-slate-700',
+const EVENT_BADGE: Record<string, { label: string; className: string }> = {
+  '6': { label: '6', className: 'bg-[#FF4500] text-white' },
+  '4': { label: '4', className: 'bg-[#7193FF] text-[#0B1416]' },
+  W: { label: 'W', className: 'bg-rose-500 text-white' },
+  WD: { label: 'WD', className: 'bg-amber-500/20 text-amber-300 border border-amber-400/40' },
+  NB: { label: 'NB', className: 'bg-amber-500/20 text-amber-300 border border-amber-400/40' },
 };
 
-const EVENT_CALLOUT: Record<string, { label: string; className: string }> = {
-  '6': { label: 'SIX!', className: 'bg-emerald-500 text-slate-950' },
-  '4': { label: 'FOUR!', className: 'bg-sky-400 text-slate-950' },
-  W: { label: 'WICKET!', className: 'bg-rose-500 text-white' },
+function getInlineEventBadge(lastBall?: string): { label: string; className: string } | undefined {
+  if (!lastBall) return undefined;
+  const token = lastBall.trim().toUpperCase();
+  if (EVENT_BADGE[token]) return EVENT_BADGE[token];
+  if (token.includes('WD')) return EVENT_BADGE.WD;
+  if (token.includes('NB')) return EVENT_BADGE.NB;
+  return undefined;
+}
+
+const BALL_STYLES: Record<string, string> = {
+  '4': 'bg-[#7193FF]/20 text-[#9BB4FF] border-[#7193FF]/40 font-bold',
+  '6': 'bg-[#FF4500]/20 text-[#FF875C] border-[#FF4500]/50 font-extrabold',
+  W: 'bg-rose-500/20 text-rose-300 border-rose-400/50 font-extrabold',
+  '0': 'bg-[#1A282D] text-[#8BA2AD] border-white/10',
+  '•': 'bg-[#1A282D] text-[#8BA2AD] border-white/10',
 };
+
+function formatBatterName(stats: BatterScore | undefined, fallback: string): string {
+  return stats ? stats.name : fallback;
+}
+
+function formatBatterScore(stats: BatterScore | undefined): string | null {
+  if (!stats) return null;
+  return `${stats.runs} (${stats.balls})`;
+}
+
+function formatBowlerName(stats: BowlerScore | undefined, fallback: string): string {
+  return stats ? stats.name : fallback;
+}
+
+function formatBowlerFig(stats: BowlerScore | undefined): string | null {
+  if (!stats) return null;
+  return `${stats.wickets}/${stats.runs} (${stats.overs})`;
+}
 
 export function ScoreboardHeader({
   config,
@@ -37,55 +71,77 @@ export function ScoreboardHeader({
   const batting = state.battingTeam === 'A' ? config.teamA : config.teamB;
   const bowling = state.battingTeam === 'A' ? config.teamB : config.teamA;
   const battingFlag = getTeamFlag(batting.code || batting.name);
-  const bowlingFlag = getTeamFlag(bowling.code || bowling.name);
   const lastBall = state.recentBalls[state.recentBalls.length - 1];
-  const callout = lastBall ? EVENT_CALLOUT[lastBall] : undefined;
-  const phaseLabel = state.powerplay || getMatchPhaseLabel(state.overs, config.format);
+
+  const chase =
+    state.innings === 2
+      ? computeChaseEquation(state.target, state.runs, state.overs, config.format)
+      : null;
+  const tension = computeMatchTension(state, config.format);
+
+  const isUpcoming = state.status === 'UPCOMING';
+  const isCompleted = state.status === 'COMPLETED';
+  const isBreak = state.status === 'INNINGS_BREAK';
+
+  const prevScoreRef = useRef({
+    runs: state.runs,
+    wickets: state.wickets,
+    innings: state.innings,
+  });
+  const [scoreDelta, setScoreDelta] = useState<{
+    id: number;
+    runsAdded: number;
+    wicketsAdded: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const prev = prevScoreRef.current;
+    if (prev.innings === state.innings) {
+      const runsAdded = Math.max(0, state.runs - prev.runs);
+      const wicketsAdded = Math.max(0, state.wickets - prev.wickets);
+      if (runsAdded > 0 || wicketsAdded > 0) {
+        setScoreDelta({ id: Date.now(), runsAdded, wicketsAdded });
+        const timer = window.setTimeout(() => setScoreDelta(null), 2700);
+        prevScoreRef.current = { runs: state.runs, wickets: state.wickets, innings: state.innings };
+        return () => window.clearTimeout(timer);
+      }
+    }
+    prevScoreRef.current = { runs: state.runs, wickets: state.wickets, innings: state.innings };
+  }, [state.runs, state.wickets, state.innings]);
 
   return (
     <header
-      className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-3 shadow-xl"
-      style={{
-        boxShadow: `inset 0 2px 0 0 ${batting.color}, 0 10px 30px -12px ${batting.color}40`,
-      }}
+      className="rounded-xl border border-white/10 bg-[#131F23] p-3"
+      style={{ borderTop: `2px solid ${batting.color || '#FF4500'}` }}
     >
-      {/* Stadium Lights Subtle Ambient Glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-12 -right-10 h-32 w-32 rounded-full blur-2xl opacity-25"
-        style={{ backgroundColor: batting.color }}
-      />
-
       {/* Top Meta Bar */}
-      <div className="relative flex items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-[#8BA2AD]">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-bold border border-emerald-500/30 shrink-0">
-            <span aria-hidden="true">🏏</span>
-            <span className="cp-shimmer-text font-extrabold">CreasePulse</span>
-          </span>
-          <span className="truncate text-slate-400">
-            {config.series} • {config.format}
+          <span className="font-bold text-[#F2F4F5] shrink-0">CreasePulse</span>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">
+            {config.series} · {config.format}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {phaseLabel && (
-            <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 border border-sky-500/30">
-              ⚡ {phaseLabel}
-            </span>
-          )}
+        <div className="flex items-center gap-2 shrink-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
               state.status === 'LIVE'
-                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
-                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                ? 'bg-[#FF4500]/15 text-[#FF875C] border-[#FF4500]/40'
+                : 'bg-[#1A282D] text-[#F2F4F5] border-white/10'
             }`}
           >
-            <Radio
-              className={`h-2.5 w-2.5 ${
-                connected ? 'animate-pulse text-emerald-400' : 'text-slate-500'
-              }`}
-            />
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              {state.status === 'LIVE' && (
+                <span className="animate-cp-ping absolute inline-flex h-full w-full rounded-full bg-[#FF4500]" />
+              )}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  state.status === 'LIVE' ? 'bg-[#FF4500]' : 'bg-[#8BA2AD]'
+                }`}
+              />
+            </span>
             {state.status.replace('_', ' ')}
           </span>
 
@@ -93,124 +149,284 @@ export function ScoreboardHeader({
             <button
               type="button"
               onClick={onToggleModDrawer}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer"
+              aria-label="Open Mod Live Control Panel"
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-full bg-[#1A282D] px-2.5 py-0.5 text-[11px] font-semibold text-[#F2F4F5] border border-white/10 hover:bg-[#223238] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer"
             >
-              <Shield className="h-3 w-3" />
-              Mod Live
+              <Shield className="h-3 w-3 text-[#FF4500]" />
+              Mod
             </button>
           )}
         </div>
       </div>
 
-      {/* Main Score & Callout */}
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-base leading-none" aria-hidden="true">
-              {battingFlag}
-            </span>
-            <span className="text-base font-extrabold tracking-tight text-white">
-              {batting.code}
-            </span>
-            <span className="text-[11px] text-slate-400">
-              vs {bowlingFlag} {bowling.code} • Inn {state.innings}
-            </span>
-            {callout && (
-              <span
-                className={`animate-cp-pop inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black tracking-wider ${callout.className}`}
-              >
-                {lastBall === 'W' && <CricketStumpsIcon className="h-3 w-3" />}
-                {callout.label}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-0.5 flex items-baseline gap-2">
-            <span className="text-3xl font-black tracking-tight text-white tabular-nums">
-              {state.runs}/{state.wickets}
-            </span>
-            <span className="text-xs font-semibold text-slate-300 tabular-nums">
-              ({state.overs} ov)
-            </span>
-          </div>
-        </div>
-
-        <div className="text-right text-[11px] leading-relaxed">
-          <div className="text-slate-400">
-            CRR <span className="font-bold text-slate-100 tabular-nums">{state.runRate}</span>
-          </div>
-          {state.target && state.innings === 2 ? (
-            <div className="font-semibold text-emerald-400 tabular-nums">
-              Target {state.target} • RRR {state.requiredRunRate ?? '—'}
+      {/* UPCOMING / PRE-TOSS */}
+      {isUpcoming ? (
+        <div className="mt-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-[#F2F4F5]">
+                <span aria-hidden="true">{getTeamFlag(config.teamA.code)}</span>
+                <span className="truncate">{config.teamA.name}</span>
+                <span className="text-xs font-normal text-[#8BA2AD]">vs</span>
+                <span aria-hidden="true">{getTeamFlag(config.teamB.code)}</span>
+                <span className="truncate">{config.teamB.name}</span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#8BA2AD] truncate">{config.venue}</p>
             </div>
-          ) : (
-            <div className="text-slate-500 truncate max-w-[150px]">{config.venue}</div>
-          )}
-        </div>
-      </div>
-
-      {/* Toss & Partnership Pills (when available) */}
-      {(state.toss || state.partnership) && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-          {state.toss && (
-            <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-slate-300 border border-slate-700/70 truncate max-w-full">
-              🪙 {state.toss}
-            </span>
-          )}
-          {state.partnership && (
-            <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-emerald-300 border border-slate-700/70">
-              🤝 P&apos;ship: {state.partnership}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Structured Batters & Bowler Cards */}
-      <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-slate-950/75 px-2.5 py-1.5 text-[11px] border border-slate-800/80">
-        <div className="flex items-start gap-1.5 min-w-0 text-slate-200">
-          <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
-          <div className="min-w-0 truncate">
-            <span className="font-semibold text-white">{state.striker}</span>
-            {!compact && state.nonStriker && (
-              <div className="truncate text-[10px] text-slate-400">{state.nonStriker}</div>
-            )}
-            {compact && state.nonStriker && (
-              <span className="text-slate-400"> • {state.nonStriker}</span>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 min-w-0 text-slate-300 sm:justify-end">
-          <CricketBallIcon className="h-3.5 w-3.5 text-rose-400 shrink-0" />
-          <span className="truncate">{state.bowler}</span>
-        </div>
-      </div>
-
-      {/* Recent Balls + Headline (zero horizontal scroll) */}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        {state.recentBalls.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1">
-            {state.recentBalls.slice(compact ? -6 : -10).map((ball, idx) => (
-              <span
-                key={`${idx}-${ball}`}
-                className={`inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 text-[11px] tabular-nums ${
-                  BALL_STYLES[ball] ?? 'bg-slate-800/80 text-slate-200 border-slate-700'
-                }`}
-              >
-                {ball}
+            {state.scheduledStart && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#1A282D] px-2 py-1 text-[11px] font-semibold text-[#F2F4F5] shrink-0">
+                <Clock className="h-3 w-3 text-[#FF4500]" />
+                {state.scheduledStart}
               </span>
-            ))}
+            )}
           </div>
-        ) : (
-          <span className="text-[11px] font-medium text-amber-300/90 truncate">
-            {state.headline}
-          </span>
-        )}
-      </div>
 
-      {state.recentBalls.length > 0 && (
-        <p className="mt-1 text-[11px] font-medium text-amber-300/90 truncate">
-          {state.headline}
-        </p>
+          <div className="rounded-lg bg-[#0B1416] px-2.5 py-1.5 text-xs text-[#D7DADC] border border-white/5">
+            {state.toss ? `Toss: ${state.toss}` : 'Waiting for Toss & Playing XI'}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* LIVE / BREAK / COMPLETED SCORE */}
+          <div className="mt-2 flex items-baseline justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs text-[#8BA2AD]">
+                <span aria-hidden="true">{battingFlag}</span>
+                <span className="font-bold text-sm text-[#F2F4F5]">{batting.name}</span>
+                <span>vs {bowling.code}</span>
+                {lastBall && (lastBall === '4' || lastBall === '6' || lastBall === 'W') && state.status === 'LIVE' && (
+                  <span
+                    className={`animate-cp-pop rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      lastBall === '6'
+                        ? 'bg-[#FF4500] text-white'
+                        : lastBall === '4'
+                          ? 'bg-[#7193FF] text-[#0B1416]'
+                          : 'bg-rose-500 text-white'
+                    }`}
+                  >
+                    {lastBall === '6' ? 'SIX' : lastBall === '4' ? 'FOUR' : 'WICKET'}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                <span
+                  key={`${state.runs}-${state.wickets}-${state.overs}`}
+                  className="animate-cp-pop text-2xl sm:text-3xl font-black tracking-tight text-[#F2F4F5] tabular-nums"
+                >
+                  {state.runs}/{state.wickets}
+                </span>
+                <span className="text-xs font-medium text-[#8BA2AD] tabular-nums">
+                  ({state.overs} ov)
+                </span>
+                {scoreDelta && scoreDelta.runsAdded > 0 && (
+                  <span
+                    key={`r-${scoreDelta.id}`}
+                    className="animate-cp-delta rounded bg-[#FF4500]/20 px-1.5 py-0.5 text-[11px] font-extrabold text-[#FF875C] tabular-nums"
+                  >
+                    +{scoreDelta.runsAdded}
+                  </span>
+                )}
+                {scoreDelta && scoreDelta.wicketsAdded > 0 && (
+                  <span
+                    key={`w-${scoreDelta.id}`}
+                    className="animate-cp-delta rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] font-extrabold text-rose-300 tabular-nums"
+                  >
+                    +{scoreDelta.wicketsAdded} WKT
+                  </span>
+                )}
+                {state.innings > 1 && (
+                  state.inningsSummaries && state.inningsSummaries.length > 0 ? (
+                    <span className="text-[11px] text-[#8BA2AD] tabular-nums">
+                      ·{' '}
+                      {state.inningsSummaries
+                        .map((s) => `${s.teamCode} ${s.score}`)
+                        .join(' · ')}
+                    </span>
+                  ) : (state.firstInningsScore || state.target) ? (
+                    <span className="text-[11px] text-[#8BA2AD] tabular-nums">
+                      · {bowling.code} {state.firstInningsScore ?? (state.target ?? 1) - 1}
+                    </span>
+                  ) : null
+                )}
+              </div>
+            </div>
+
+            <div className="text-right text-xs shrink-0 tabular-nums">
+              <div className="text-[#8BA2AD]">
+                CRR <span className="font-bold text-[#F2F4F5]">{state.runRate}</span>
+              </div>
+              {state.target && state.innings === 2 ? (
+                <div className="font-semibold text-[#FF875C]">
+                  Target {state.target} · RRR {state.requiredRunRate ?? '-'}
+                </div>
+              ) : (
+                <div
+                  title={config.venue}
+                  className="text-[11px] text-[#8BA2AD] truncate max-w-[180px] sm:max-w-[260px]"
+                >
+                  {config.venue}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Single-line Status / Chase / Tension Strip */}
+          {isCompleted ? (
+            <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[#1A282D] px-2.5 py-1.5 text-xs font-semibold text-[#F2F4F5] border border-white/10">
+              <Trophy className="h-3.5 w-3.5 text-[#FF4500] shrink-0" />
+              <span className="truncate">{state.resultText || state.headline}</span>
+            </div>
+          ) : isBreak ? (
+            <div className="mt-2 rounded-lg bg-[#1A282D] px-2.5 py-1.5 text-xs font-medium text-[#F2F4F5]">
+              Innings Break · {bowling.code} need {state.target ?? state.runs + 1} runs
+            </div>
+          ) : (chase || tension) ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+              {chase && (
+                <span className="font-bold text-[#F2F4F5] tabular-nums">
+                  {chase.equationText}
+                </span>
+              )}
+              {chase && tension && <span className="text-[#8BA2AD]">·</span>}
+              {tension && (
+                <span
+                  className={`font-semibold ${
+                    tension.level === 'CRITICAL' ? 'text-[#FF875C]' : 'text-[#9BB4FF]'
+                  }`}
+                >
+                  {tension.label}
+                </span>
+              )}
+            </div>
+          ) : null}
+
+          {/* Spacious Batters & Bowler Strip */}
+          {(state.striker || state.bowler) && (
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg bg-[#0B1416] px-3 py-2 text-xs border border-white/5">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-2 text-[#F2F4F5]">
+                  <span className="flex items-center gap-1.5 min-w-0 font-semibold">
+                    <CricketBatIcon className="h-3.5 w-3.5 text-[#FF4500] shrink-0" />
+                    <span className="truncate">
+                      {formatBatterName(state.strikerStats, state.striker)}*
+                    </span>
+                  </span>
+                  {formatBatterScore(state.strikerStats) && (
+                    <span className="shrink-0 font-bold tabular-nums">
+                      {formatBatterScore(state.strikerStats)}
+                    </span>
+                  )}
+                </div>
+
+                {!compact && (state.nonStrikerStats || state.nonStriker) && (
+                  <div className="flex items-center justify-between gap-2 pl-5 text-[#8BA2AD]">
+                    <span className="truncate">
+                      {formatBatterName(state.nonStrikerStats, state.nonStriker)}
+                    </span>
+                    {formatBatterScore(state.nonStrikerStats) && (
+                      <span className="shrink-0 tabular-nums text-[#D7DADC]">
+                        {formatBatterScore(state.nonStrikerStats)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 min-w-0 text-[#D7DADC] sm:border-l sm:border-white/10 sm:pl-3">
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <CricketBallIcon className="h-3.5 w-3.5 text-[#7193FF] shrink-0" />
+                  <span className="truncate">
+                    {formatBowlerName(state.bowlerStats, state.bowler)}
+                  </span>
+                </span>
+                {formatBowlerFig(state.bowlerStats) && (
+                  <span className="shrink-0 font-semibold tabular-nums text-[#F2F4F5]">
+                    {formatBowlerFig(state.bowlerStats)}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Recent Balls (with Over Separation) + Headline stacked cleanly below */}
+          {(state.recentBalls.length > 0 || (!compact && state.headline)) && (
+            <div className="mt-2 space-y-1.5">
+              {state.recentBalls.length > 0 && (() => {
+                const limit = compact ? -6 : -10;
+                const structured = state.recentBallEvents?.slice(limit);
+                const displayed = structured
+                  ? structured.map((b) => b.label)
+                  : state.recentBalls.slice(limit);
+
+                const [ovWholeStr, ovBallStr] = state.overs.split('.');
+                const ovWhole = Number.parseInt(ovWholeStr ?? '0', 10) || 0;
+                const ballsInCurr = Number.parseInt(ovBallStr ?? '0', 10) || 0;
+                const ballsForSplit = ballsInCurr > 0 ? ballsInCurr : 6;
+                const fallbackSplitIdx =
+                  ballsForSplit < displayed.length ? displayed.length - ballsForSplit : -1;
+                const currentOverNum = ballsInCurr > 0 ? ovWhole + 1 : ovWhole;
+                const remainingBalls = ballsInCurr > 0 && ballsInCurr < 6 ? 6 - ballsInCurr : 0;
+
+                return (
+                  <div className="flex flex-wrap items-center gap-1" aria-label="Recent deliveries">
+                    {displayed.map((ball, idx) => {
+                      const isNewest = idx === displayed.length - 1;
+                      const prevEvent = structured && idx > 0 ? structured[idx - 1] : undefined;
+                      const currEvent = structured ? structured[idx] : undefined;
+                      const showSep = structured
+                        ? Boolean(prevEvent && currEvent && currEvent.over !== prevEvent.over)
+                        : idx === fallbackSplitIdx;
+                      const sepOverNum = currEvent ? currEvent.over : currentOverNum;
+                      return (
+                        <span key={`${state.overs}-${idx}-${ball}`} className="inline-flex items-center gap-1">
+                          {showSep && (
+                            <span
+                              className="mx-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#8BA2AD]"
+                              aria-label={`Over ${sepOverNum}`}
+                            >
+                              <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
+                              <span>Ov {sepOverNum}</span>
+                            </span>
+                          )}
+                          <span
+                            className={`inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 text-[11px] tabular-nums ${
+                              isNewest ? 'animate-cp-ball-in ring-1 ring-white/25' : ''
+                            } ${BALL_STYLES[ball] ?? 'bg-[#1A282D] text-[#D7DADC] border-white/10'}`}
+                          >
+                            {ball}
+                          </span>
+                        </span>
+                      );
+                    })}
+                    {Array.from({ length: remainingBalls }).map((_, i) => (
+                      <span
+                        key={`rem-${i}`}
+                        aria-hidden="true"
+                        className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-dashed border-white/15 bg-transparent"
+                      />
+                    ))}
+                  </div>
+                );
+              })()}
+              {!compact && state.headline && (() => {
+                const badge = getInlineEventBadge(lastBall);
+                return (
+                  <div className="flex items-start gap-1.5 text-[11px] text-[#8BA2AD]">
+                    {badge && (
+                      <span
+                        className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${badge.className}`}
+                      >
+                        {badge.label}
+                      </span>
+                    )}
+                    <p className="line-clamp-2">{state.headline}</p>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </>
       )}
     </header>
   );

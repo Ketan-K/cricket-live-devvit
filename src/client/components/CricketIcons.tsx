@@ -34,8 +34,8 @@ export function CricketBallIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
       aria-hidden="true"
     >
       <circle cx="12" cy="12" r="9" />
-      <path d="M6.5 6.5c3.5 3.5 7.5 7.5 11 11" strokeDasharray="2 2" />
-      <path d="M17.5 17.5c-3.5-3.5-7.5-7.5-11-11" />
+      <path d="M5.8 7.2c3.2 2.4 5.2 5.4 5.4 9.6" />
+      <path d="M12.8 4.2c.2 4.2 2.2 7.2 5.4 9.6" strokeDasharray="1.5 2" />
     </svg>
   );
 }

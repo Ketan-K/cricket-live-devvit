@@ -25,14 +25,88 @@ export interface MatchConfig {
   createdAt: number;
 }
 
-export interface MatchState {
+export interface BatterScore {
+  name: string;
+  runs: number;
+  balls: number;
+  fours?: number;
+  sixes?: number;
+  strikeRate?: string;
+  dismissal?: string;
+  onStrike?: boolean;
+}
+
+export interface BowlerScore {
+  name: string;
+  overs: string;
+  maidens?: number;
+  runs: number;
+  wickets: number;
+  economy?: string;
+}
+
+export interface FallOfWicket {
+  wicket: number;
+  score: string;
+  batter: string;
+  over: string;
+}
+
+export interface InningsScorecard {
+  innings: number;
+  teamCode: string;
+  teamName: string;
+  total: string;
+  overs: string;
+  extras?: string;
+  batters: BatterScore[];
+  bowlers: BowlerScore[];
+  fallOfWickets?: FallOfWicket[];
+  didNotBat?: string[];
+}
+
+export interface CommentaryEntry {
+  id: string;
+  over: string;
+  text: string;
+  event?: '4' | '6' | 'W' | 'TENSION' | 'INFO';
+}
+
+export interface InningsSummary {
+  innings: number;
+  teamCode: string;
+  score: string;
+}
+
+export interface BallEvent {
+  over: number;
+  label: string;
+  isLegal: boolean;
+}
+
+export interface WinProbability {
+  teamA: number;
+  teamB: number;
+  source?: 'FEED' | 'MODEL';
+}
+
+/**
+ * Lightweight, high-frequency live score state stored at `match:{matchId}:ticker`
+ * and broadcast on every ball via Devvit Realtime.
+ */
+export interface LiveTickerState {
   status: MatchStatus;
-  innings: 1 | 2;
+  innings: number;
   battingTeam: 'A' | 'B';
   runs: number;
   wickets: number;
+  ballsBowled: number;
   overs: string;
   target?: number;
+  firstInningsScore?: string;
+  inningsSummaries?: InningsSummary[];
+  scheduledStart?: string;
+  resultText?: string;
   runRate: string;
   requiredRunRate?: string;
   toss?: string;
@@ -41,12 +115,28 @@ export interface MatchState {
   striker: string;
   nonStriker: string;
   bowler: string;
+  strikerStats?: BatterScore;
+  nonStrikerStats?: BatterScore;
+  bowlerStats?: BowlerScore;
   recentBalls: string[];
+  recentBallEvents?: BallEvent[];
+  winProbability?: WinProbability;
   headline: string;
+  version?: number;
   updatedAt: number;
 }
 
+/**
+ * Full match state assembled for initial snapshot & client state,
+ * combining the live ticker with separately-stored scorecards & commentary.
+ */
+export interface MatchState extends LiveTickerState {
+  scorecards?: InningsScorecard[];
+  commentary?: CommentaryEntry[];
+}
+
 export interface OverSummary {
+  innings?: number;
   over: number;
   runs: number;
   wickets: number;
@@ -106,7 +196,13 @@ export interface MatchSnapshot {
 }
 
 export type RealtimeEvent =
-  | { type: 'SCORE_UPDATE'; state: MatchState; momentum?: OverSummary[] }
+  | {
+      type: 'SCORE_UPDATE';
+      ticker: LiveTickerState;
+      newCommentary?: CommentaryEntry[];
+      momentumDelta?: OverSummary;
+      scorecardsUpdated?: boolean;
+    }
   | { type: 'POLL_OPEN'; poll: PollWithCounts }
   | { type: 'POLL_CLOSE'; pollId: string }
   | { type: 'POLL_VOTE'; pollId: string; counts: Record<string, number> }

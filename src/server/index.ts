@@ -27,6 +27,16 @@ app.get('/api/match/snapshot', async (c) => {
   }
 });
 
+app.get('/api/match/scorecards', async (c) => {
+  try {
+    const matchId = await MatchService.resolveMatchId(context.postId);
+    const scorecards = await MatchService.getScorecards(matchId);
+    return c.json({ scorecards });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Failed to load scorecards' }, 500);
+  }
+});
+
 app.post('/api/match/poll/vote', async (c) => {
   try {
     const body = (await c.req.json()) as { pollId?: string; optionId?: string };
@@ -172,7 +182,7 @@ app.post('/api/mod/feed', async (c) => {
     let syncedState: MatchState | null = null;
     let syncError: string | undefined;
     if (body.syncNow && mode === 'EXTERNAL_API') {
-      const result = await FeedSyncService.syncMatch(matchId);
+      const result = await FeedSyncService.syncMatch(matchId, { bypassCache: true });
       syncedState = result.state;
       syncError = result.error;
     }
@@ -195,85 +205,62 @@ app.post('/internal/scheduler/sync-matches', async (c) => {
 // Devvit Menu & Form Handlers (Zero-Redeploy Match Creation for Future Events)
 // ---------------------------------------------------------------------------
 
+function parseCrexUrlDefaults(rawUrl: string): {
+  matchId: string;
+  title: string;
+  series: string;
+  format: MatchFormat;
+  teamACode: string;
+  teamAName: string;
+  teamBCode: string;
+  teamBName: string;
+} {
+  const clean = rawUrl.trim().split('?')[0]?.replace(/\/+$/, '') ?? '';
+  const slug = clean.replace(/^https?:\/\/(www\.)?crex\.com\/cricket-live-score\//, '');
+  const keyMatch = slug.match(/-([A-Za-z0-9]+)$/);
+  const matchId = (keyMatch?.[1] ?? slug.slice(-24) ?? `match-${Date.now()}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-');
+
+  const vsMatch = slug.match(/^([a-z0-9]+)-vs-([a-z0-9]+)-(.*)/i);
+  const teamACode = (vsMatch?.[1] ?? 'T1').toUpperCase();
+  const teamBCode = (vsMatch?.[2] ?? 'T2').toUpperCase();
+  const rest = vsMatch?.[3] ?? slug;
+
+  const format: MatchFormat = /\bodi\b/i.test(rest)
+    ? 'ODI'
+    : /\btest\b/i.test(rest)
+      ? 'TEST'
+      : 'T20';
+
+  const title = `${teamACode} vs ${teamBCode} - Live Match Center`;
+  return {
+    matchId,
+    title,
+    series: 'Live Cricket',
+    format,
+    teamACode,
+    teamAName: teamACode,
+    teamBCode,
+    teamBName: teamBCode,
+  };
+}
+
 app.post('/internal/menu/create-match', (c) => {
   return c.json({
     showForm: {
       name: 'createMatchForm',
       form: {
         title: 'Create CreasePulse Match Center',
+        description: 'Paste a CREX match URL to launch an auto-synced live match post.',
         acceptLabel: 'Launch Match Post',
         fields: [
           {
             type: 'string',
-            name: 'matchId',
-            label: 'Unique Match ID (slug)',
-            defaultValue: '2026-12-22-ind-vs-sl-t20',
+            name: 'crexUrl',
+            label: 'CREX Match URL',
+            helpText: 'e.g. https://crex.com/cricket-live-score/ind-vs-sl-1st-t20i-...-11AT',
             required: true,
-          },
-          {
-            type: 'string',
-            name: 'title',
-            label: 'Post & Match Title',
-            defaultValue: 'IND vs SL — Live T20I Match Center & Fan Dugout',
-            required: true,
-          },
-          {
-            type: 'string',
-            name: 'series',
-            label: 'Series / Tournament',
-            defaultValue: 'Sri Lanka Tour of India 2026',
-            required: true,
-          },
-          {
-            type: 'select',
-            name: 'format',
-            label: 'Match Format',
-            options: [
-              { label: 'T20 (20 Overs)', value: 'T20' },
-              { label: 'ODI (50 Overs)', value: 'ODI' },
-              { label: 'Test Match', value: 'TEST' },
-            ],
-            defaultValue: ['T20'],
-            required: true,
-          },
-          {
-            type: 'string',
-            name: 'teamACode',
-            label: 'Team A Code (e.g. IND)',
-            defaultValue: 'IND',
-            required: true,
-          },
-          {
-            type: 'string',
-            name: 'teamAName',
-            label: 'Team A Full Name',
-            defaultValue: 'India',
-            required: true,
-          },
-          {
-            type: 'string',
-            name: 'teamBCode',
-            label: 'Team B Code (e.g. SL)',
-            defaultValue: 'SL',
-            required: true,
-          },
-          {
-            type: 'string',
-            name: 'teamBName',
-            label: 'Team B Full Name',
-            defaultValue: 'Sri Lanka',
-            required: true,
-          },
-          {
-            type: 'string',
-            name: 'venue',
-            label: 'Venue',
-            defaultValue: 'Wankhede Stadium, Mumbai',
-          },
-          {
-            type: 'string',
-            name: 'externalMatchId',
-            label: 'External Cricket API Match ID (optional, for auto-sync)',
           },
         ],
       },
@@ -285,27 +272,33 @@ app.post('/internal/form/create-match', async (c) => {
   try {
     const body = (await c.req.json()) as Record<string, unknown> & { values?: Record<string, unknown> };
     const v = (body.values ?? body) as Record<string, unknown>;
-    const formatRaw = Array.isArray(v.format) ? v.format[0] : v.format;
-    const format = (formatRaw === 'ODI' || formatRaw === 'TEST' ? formatRaw : 'T20') as MatchFormat;
+    const crexUrl = String(v.crexUrl ?? '').trim();
+    if (!crexUrl) {
+      return c.json({ showToast: 'Please paste a valid CREX match URL.' }, 400);
+    }
 
-    const matchId = String(v.matchId ?? `match-${Date.now()}`);
-    const title = String(v.title ?? 'CreasePulse Live Match Center');
-
+    const parsed = parseCrexUrlDefaults(crexUrl);
     const config = await MatchService.createMatch({
-      matchId,
-      title,
-      series: String(v.series ?? 'Live Cricket'),
-      format,
-      venue: String(v.venue ?? 'Stadium'),
-      teamACode: String(v.teamACode ?? 'IND'),
-      teamAName: String(v.teamAName ?? 'India'),
-      teamBCode: String(v.teamBCode ?? 'SL'),
-      teamBName: String(v.teamBName ?? 'Sri Lanka'),
-      externalMatchId: typeof v.externalMatchId === 'string' ? v.externalMatchId : undefined,
+      matchId: parsed.matchId,
+      title: parsed.title,
+      series: parsed.series,
+      format: parsed.format,
+      venue: 'Live Stadium',
+      teamACode: parsed.teamACode,
+      teamAName: parsed.teamAName,
+      teamBCode: parsed.teamBCode,
+      teamBName: parsed.teamBName,
+      externalMatchId: crexUrl,
     });
 
     if (!context.subredditName) {
       return c.json({ showToast: 'Subreddit context missing.' }, 400);
+    }
+
+    try {
+      await FeedSyncService.syncMatch(config.matchId);
+    } catch {
+      // Non-fatal: scheduler will retry on next 1-minute tick
     }
 
     const post = await reddit.submitCustomPost({

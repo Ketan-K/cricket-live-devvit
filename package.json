@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "devvit playtest",
+    "dev:local": "vite --config vite.client.config.ts --port 5173",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build --config vite.client.config.ts",
     "build:server": "vite build --config vite.server.config.ts",

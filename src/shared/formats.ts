@@ -1,4 +1,4 @@
-import type { MatchFormat } from './types';
+import type { LiveTickerState, MatchFormat, MatchState, WinProbability } from './types';
 
 export interface FormatRules {
   readonly label: string;
@@ -29,10 +29,10 @@ export const MATCH_FORMATS: Record<MatchFormat, FormatRules> = {
 };
 
 /**
- * Converts cricket overs notation (e.g. "14.3") into total decimal overs (14.5).
+ * Converts cricket overs notation (e.g. "14.3") into total legal balls bowled (e.g. 87).
  * Returns 0 for invalid or empty inputs.
  */
-export function oversToDecimal(overs: string): number {
+export function oversToBalls(overs: string): number {
   const trimmed = overs.trim();
   if (!trimmed) return 0;
   const parts = trimmed.split('.');
@@ -41,7 +41,25 @@ export function oversToDecimal(overs: string): number {
   if (Number.isNaN(whole) || Number.isNaN(balls) || whole < 0 || balls < 0 || balls > 5) {
     return 0;
   }
-  return whole + balls / 6;
+  return whole * 6 + balls;
+}
+
+/**
+ * Formats canonical legal balls bowled into cricket overs notation (e.g. 87 -> "14.3").
+ */
+export function formatOvers(ballsBowled: number): string {
+  const safeBalls = Math.max(0, Math.floor(ballsBowled));
+  const whole = Math.floor(safeBalls / 6);
+  const rem = safeBalls % 6;
+  return `${whole}.${rem}`;
+}
+
+/**
+ * Converts cricket overs notation (e.g. "14.3") into total decimal overs (14.5).
+ * Returns 0 for invalid or empty inputs.
+ */
+export function oversToDecimal(overs: string): number {
+  return oversToBalls(overs) / 6;
 }
 
 /**
@@ -150,7 +168,7 @@ export function getMatchPhaseLabel(overs: string, format: MatchFormat): string |
   if (dec <= 0) return undefined;
   const ppOvers = MATCH_FORMATS[format].powerplayOvers;
   if (ppOvers > 0 && dec <= ppOvers) {
-    return `PP1 (1–${ppOvers})`;
+    return `PP1 (1-${ppOvers})`;
   }
   if (format === 'T20' && dec > 15) {
     return 'Death Overs';
@@ -159,4 +177,184 @@ export function getMatchPhaseLabel(overs: string, format: MatchFormat): string |
     return 'Death Overs';
   }
   return 'Middle Overs';
+}
+
+export function formatCompactCount(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(count);
+}
+
+export interface ChaseEquation {
+  runsNeeded: number;
+  ballsRemaining: number;
+  requiredRunRate: string;
+  equationText: string;
+}
+
+/**
+ * Computes remaining runs & balls in a 2nd-innings chase (e.g. "Need 34 off 18 balls").
+ */
+export function computeChaseEquation(
+  target: number | undefined,
+  runs: number,
+  overs: string,
+  format: MatchFormat
+): ChaseEquation | null {
+  if (!target || target <= 0) return null;
+  const maxOvers = MATCH_FORMATS[format].maxOvers;
+  if (!maxOvers) return null;
+
+  const runsNeeded = Math.max(0, target - runs);
+  const bowledBalls = oversToBalls(overs);
+  const ballsRemaining = Math.max(0, maxOvers * 6 - bowledBalls);
+
+  if (runsNeeded === 0) {
+    return {
+      runsNeeded: 0,
+      ballsRemaining,
+      requiredRunRate: '0.00',
+      equationText: 'Target achieved',
+    };
+  }
+
+  const rrr = ballsRemaining > 0 ? ((runsNeeded / ballsRemaining) * 6).toFixed(2) : '-';
+  return {
+    runsNeeded,
+    ballsRemaining,
+    requiredRunRate: rrr,
+    equationText: `Need ${runsNeeded} off ${ballsRemaining} ${ballsRemaining === 1 ? 'ball' : 'balls'}`,
+  };
+}
+
+export interface MatchTension {
+  level: 'CALM' | 'RISING' | 'CRITICAL';
+  label: string;
+}
+
+/**
+ * Derives a live match tension indicator from RRR vs CRR, remaining balls, and recent wickets.
+ */
+export function computeMatchTension(
+  state: MatchState | LiveTickerState,
+  format: MatchFormat
+): MatchTension | null {
+  if (state.status !== 'LIVE') return null;
+
+  const lastBall = state.recentBalls[state.recentBalls.length - 1];
+  const recentWickets = state.recentBalls.slice(-6).filter((b) => b === 'W').length;
+  const crr = Number.parseFloat(state.runRate) || 0;
+  const rrr = state.requiredRunRate ? Number.parseFloat(state.requiredRunRate) : 0;
+  const chase = state.innings === 2 ? computeChaseEquation(state.target, state.runs, state.overs, format) : null;
+
+  if (chase && chase.runsNeeded > 0 && chase.ballsRemaining <= 12 && chase.runsNeeded <= 24) {
+    return { level: 'CRITICAL', label: `Nail-Biter: ${chase.equationText}` };
+  }
+
+  if (state.innings === 2 && rrr > 0 && crr > 0) {
+    const gap = rrr - crr;
+    if (gap >= 2.5 || rrr >= 12) {
+      return {
+        level: 'CRITICAL',
+        label: `RRR Rising (${rrr.toFixed(2)} vs CRR ${crr.toFixed(2)})`,
+      };
+    }
+    if (gap >= 1.0) {
+      return {
+        level: 'RISING',
+        label: `Pressure Building: RRR ${rrr.toFixed(2)}`,
+      };
+    }
+  }
+
+  if (recentWickets >= 2) {
+    return { level: 'CRITICAL', label: `${recentWickets} Wickets in Last 6 Balls` };
+  }
+
+  if (lastBall === 'W') {
+    return { level: 'RISING', label: 'Wicket! New Batter Under Pressure' };
+  }
+
+  const dec = oversToDecimal(state.overs);
+  if ((format === 'T20' && dec >= 16) || (format === 'ODI' && dec >= 42)) {
+    return { level: 'RISING', label: 'Death Overs: Every Ball Counts' };
+  }
+
+  return null;
+}
+
+function clampPct(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(val)));
+}
+
+/**
+ * Resolves live win probability (%) for Team A and Team B.
+ * Prefers feed-supplied `state.winProbability` when present; otherwise computes
+ * a deterministic limited-overs model from score, wickets in hand, and run rates.
+ */
+export function computeWinProbability(
+  state: MatchState | LiveTickerState,
+  format: MatchFormat
+): WinProbability | null {
+  if (state.winProbability) {
+    const a = clampPct(state.winProbability.teamA, 0, 100);
+    return {
+      teamA: a,
+      teamB: 100 - a,
+      source: state.winProbability.source ?? 'FEED',
+    };
+  }
+
+  if (state.status !== 'LIVE' && state.status !== 'INNINGS_BREAK') {
+    return null;
+  }
+
+  const maxOvers = MATCH_FORMATS[format].maxOvers;
+  if (!maxOvers) return null;
+
+  const bowledBalls = state.ballsBowled ?? oversToBalls(state.overs);
+  const maxBalls = maxOvers * 6;
+  const progress = Math.min(1, bowledBalls / maxBalls);
+  const wicketsInHand = Math.max(0, 10 - state.wickets);
+
+  let battingWinPct = 50;
+
+  if (state.innings === 2 && state.target && state.target > 0) {
+    const runsNeeded = state.target - state.runs;
+    const ballsRemaining = Math.max(0, maxBalls - bowledBalls);
+
+    if (runsNeeded <= 0) {
+      battingWinPct = 100;
+    } else if (wicketsInHand <= 0 || ballsRemaining <= 0) {
+      battingWinPct = 0;
+    } else {
+      const rrr = (runsNeeded / ballsRemaining) * 6;
+      const parRate = format === 'T20' ? 8.5 : 5.6;
+      const expectedWicketsLost = progress * 6.5;
+      const wicketAdvantage = wicketsInHand - (10 - expectedWicketsLost);
+      const rateDiff = parRate - rrr;
+
+      // Logistic curve combining run-rate pressure and wickets in hand
+      const logit = rateDiff * 0.42 + wicketAdvantage * 0.35;
+      const rawPct = 100 / (1 + Math.exp(-logit));
+      battingWinPct = clampPct(rawPct, 3, 97);
+    }
+  } else {
+    // 1st innings: compare scoring rate vs format par + wickets in hand, scaled by innings progress
+    const parRate = format === 'T20' ? 8.2 : 5.5;
+    const crr = bowledBalls > 0 ? (state.runs / bowledBalls) * 6 : parRate;
+    const expectedWicketsLost = progress * 6;
+    const wicketAdvantage = wicketsInHand - (10 - expectedWicketsLost);
+    const scoreSignal = (crr - parRate) * 0.32 + wicketAdvantage * 0.28;
+    const weightedLogit = scoreSignal * (0.25 + 0.75 * progress);
+    const rawPct = 100 / (1 + Math.exp(-weightedLogit));
+    battingWinPct = clampPct(rawPct, 15, 85);
+  }
+
+  const teamA = state.battingTeam === 'A' ? battingWinPct : 100 - battingWinPct;
+  return {
+    teamA,
+    teamB: 100 - teamA,
+    source: 'MODEL',
+  };
 }

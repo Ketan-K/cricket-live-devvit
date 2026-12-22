@@ -1,15 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   MATCH_FORMATS,
+  computeChaseEquation,
+  computeMatchTension,
   computeRequiredRunRate,
   computeRunRate,
+  computeWinProbability,
+  formatOvers,
   getMatchPhaseLabel,
   getTeamFlag,
+  oversToBalls,
   oversToDecimal,
   toRealtimeChannel,
 } from '../src/shared/formats';
+import type { MatchState } from '../src/shared/types';
 
 describe('cricket format math', () => {
+  it('converts between canonical ballsBowled and overs notation', () => {
+    expect(oversToBalls('0.0')).toBe(0);
+    expect(oversToBalls('14.3')).toBe(87);
+    expect(oversToBalls('12.6')).toBe(0);
+    expect(formatOvers(0)).toBe('0.0');
+    expect(formatOvers(87)).toBe('14.3');
+    expect(formatOvers(120)).toBe('20.0');
+  });
+
   it('converts overs notation to decimal overs', () => {
     expect(oversToDecimal('0.0')).toBe(0);
     expect(oversToDecimal('10.0')).toBe(10);
@@ -53,9 +68,100 @@ describe('cricket format math', () => {
 
   it('computes match phase / powerplay labels accurately', () => {
     expect(getMatchPhaseLabel('0.0', 'T20')).toBeUndefined();
-    expect(getMatchPhaseLabel('3.4', 'T20')).toBe('PP1 (1–6)');
+    expect(getMatchPhaseLabel('3.4', 'T20')).toBe('PP1 (1-6)');
     expect(getMatchPhaseLabel('10.2', 'T20')).toBe('Middle Overs');
     expect(getMatchPhaseLabel('17.1', 'T20')).toBe('Death Overs');
-    expect(getMatchPhaseLabel('8.0', 'ODI')).toBe('PP1 (1–10)');
+    expect(getMatchPhaseLabel('8.0', 'ODI')).toBe('PP1 (1-10)');
+  });
+
+  it('computes 2nd-innings chase equation accurately', () => {
+    const chase = computeChaseEquation(180, 146, '17.0', 'T20');
+    expect(chase).toEqual({
+      runsNeeded: 34,
+      ballsRemaining: 18,
+      requiredRunRate: '11.33',
+      equationText: 'Need 34 off 18 balls',
+    });
+
+    const won = computeChaseEquation(180, 182, '19.2', 'T20');
+    expect(won?.equationText).toBe('Target achieved');
+    expect(computeChaseEquation(undefined, 50, '5.0', 'T20')).toBeNull();
+  });
+
+  it('derives live match tension cues for rising RRR, wickets, and death overs', () => {
+    const baseState: MatchState = {
+      status: 'LIVE',
+      innings: 2,
+      battingTeam: 'B',
+      runs: 120,
+      wickets: 4,
+      ballsBowled: 90,
+      overs: '15.0',
+      target: 180,
+      runRate: '8.00',
+      requiredRunRate: '12.00',
+      striker: 'Batter A',
+      nonStriker: 'Batter B',
+      bowler: 'Bowler C',
+      recentBalls: ['1', '0', '4', '1', '2', '0'],
+      headline: 'Chase heats up',
+      updatedAt: Date.now(),
+    };
+
+    const rising = computeMatchTension(baseState, 'T20');
+    expect(rising?.level).toBe('CRITICAL');
+    expect(rising?.label).toContain('RRR Rising');
+
+    const wicketPressure = computeMatchTension(
+      {
+        ...baseState,
+        innings: 1,
+        requiredRunRate: undefined,
+        overs: '10.1',
+        recentBalls: ['1', '4', 'W'],
+      },
+      'T20'
+    );
+    expect(wicketPressure?.level).toBe('RISING');
+    expect(wicketPressure?.label).toContain('Wicket');
+  });
+
+  it('computes live win probability for 1st/2nd innings and respects feed overrides', () => {
+    const chaseAhead: MatchState = {
+      status: 'LIVE',
+      innings: 2,
+      battingTeam: 'B',
+      runs: 150,
+      wickets: 2,
+      ballsBowled: 96,
+      overs: '16.0',
+      target: 170,
+      runRate: '9.38',
+      requiredRunRate: '5.00',
+      striker: 'Batter A',
+      nonStriker: 'Batter B',
+      bowler: 'Bowler C',
+      recentBalls: ['4', '1', '1', '2', '1', '1'],
+      headline: 'Cruising in the chase',
+      updatedAt: Date.now(),
+    };
+
+    const probAhead = computeWinProbability(chaseAhead, 'T20');
+    expect(probAhead).not.toBeNull();
+    expect(probAhead!.teamB).toBeGreaterThan(70);
+    expect(probAhead!.teamA + probAhead!.teamB).toBe(100);
+    expect(probAhead!.source).toBe('MODEL');
+
+    const won = computeWinProbability({ ...chaseAhead, runs: 170 }, 'T20');
+    expect(won?.teamB).toBe(100);
+    expect(won?.teamA).toBe(0);
+
+    const feedOverride = computeWinProbability(
+      { ...chaseAhead, winProbability: { teamA: 62, teamB: 38, source: 'FEED' } },
+      'T20'
+    );
+    expect(feedOverride).toEqual({ teamA: 62, teamB: 38, source: 'FEED' });
+
+    expect(computeWinProbability(chaseAhead, 'TEST')).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import type { MatchConfig, MatchState } from '../../shared/types';
-import type { FeedAdapter } from './FeedAdapter';
+import type { FeedAdapter, FetchStateOptions } from './FeedAdapter';
 
 /**
  * Native zero-external-HTTP adapter.
@@ -9,7 +9,10 @@ import type { FeedAdapter } from './FeedAdapter';
 export class ModControlAdapter implements FeedAdapter {
   readonly mode = 'MOD_CONTROL' as const;
 
-  async fetchLatestState(_config: MatchConfig): Promise<Partial<MatchState> | null> {
+  async fetchLatestState(
+    _config: MatchConfig,
+    _options?: FetchStateOptions
+  ): Promise<Partial<MatchState> | null> {
     // ModControlAdapter is push-based via Mod endpoints; no external polling needed.
     return null;
   }

@@ -2,6 +2,29 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.9.0] - 2026-12-22
+### Changed (Match Score Architecture Overhaul)
+- **Split Redis & Realtime State:** Separated `match:{matchId}:ticker` (`LiveTickerState`) from `match:{matchId}:scorecards`, `match:{matchId}:commentary`, and per-innings `match:{matchId}:momentum`. `SCORE_UPDATE` Realtime events now broadcast compact ticker + delta payloads instead of full scorecards and 40-item commentary arrays; added `GET /api/match/scorecards` for out-of-band scorecard refreshes.
+- **Canonical Overs & Multi-Innings Support:** Added `ballsBowled` (`oversToBalls`, `formatOvers`), `inningsSummaries`, `recentBallEvents` (`BallEvent`), and `innings: number` (supporting 1–4 innings for Test matches) across `src/shared/types.ts`, `src/shared/formats.ts`, `MatchService.ts`, `ScoreboardHeader.tsx`, `ScorecardTab.tsx`, and `LiveTab.tsx`.
+- **Per-Innings Momentum:** Keyed `OverSummary` by `(innings, over)` in `MatchService.applyScorePatch` and filtered `LiveTab.tsx` by active innings so 2nd-innings overs no longer overwrite 1st-innings bars.
+- **Feed Sync & Mod Controls:** Added `events:active` Redis index with bounded parallel batching in `FeedSyncService.syncAllActiveMatches()`, added `bypassCache` for manual mod `syncNow` requests in `ExternalApiAdapter.ts`, and restored collapsible Manual Score Override controls in `ModControlDrawer.tsx`.
+- **Win Probability Bar:** Added `WinProbability` type, `computeWinProbability` model in `src/shared/formats.ts` (with `FEED` override support in `ExternalApiAdapter.ts`), and a live two-tone Win Probability bar in `ScoreboardHeader.tsx`.
+- **Tests & Guards:** Added monotonic `version` on `LiveTickerState` (checked in `App.tsx` to drop out-of-order Realtime events), synced legacy `striker`/`nonStriker`/`bowler` strings from structured stats in `applyScorePatch`, updated `vercel-api/api/matches/[id].ts` to emit `recentBallEvents` and per-innings `momentum`, and added `tests/match-state.test.ts` + `tests/poll-service.test.ts`.
+
+## [0.8.0] - 2026-12-22
+### Added (Cricket Domain UX & Accessibility Audit Fixes)
+- Extended `MatchState` in `src/shared/types.ts` with `firstInningsScore`, `scheduledStart`, `resultText`, structured `strikerStats`/`nonStrikerStats`/`bowlerStats`, `scorecards` (`InningsScorecard[]`), and `commentary` (`CommentaryEntry[]`).
+- Added `computeChaseEquation` and `computeMatchTension` helpers in `src/shared/formats.ts` (e.g., `"Need 34 off 18 balls"`, `"RRR Rising"`, `"Death Overs"`).
+- Upgraded `ScoreboardHeader.tsx` with lifecycle-aware views for `UPCOMING` (waiting for toss / scheduled start), `INNINGS_BREAK`, `COMPLETED` (result banner), full team names, 1st-innings score context, on-strike indicator, chase equation, and tension badges.
+- Added `ScorecardTab.tsx` with 1st/2nd innings switcher, full batting/bowling tables, Fall of Wickets, squads fallback, and live commentary & tension feed.
+- Updated `ExternalApiAdapter.ts` to populate `firstInningsScore` and `resultText` when available.
+
+### Fixed (UI/UX & Accessibility)
+- Replaced `overflow-hidden` with `min-h-screen overflow-y-auto` in inline mode (`App.tsx`) and hid secondary pills in `compact` header so the CTA never clips.
+- Deduplicated the Cheer Bar + Reactions block in `App.tsx` and removed the redundant cheer card from `FanDugoutTab.tsx` (now groups MVP candidates by team).
+- Converted `ModControlDrawer.tsx` into an accessible modal dialog (`role="dialog"`, `aria-modal="true"`, Escape to close) with `aria-label`s on all controls and inputs for `firstInningsScore`, `scheduledStart`, and `resultText`.
+- Added `role="tablist"`/`role="tab"`/`aria-selected`, `aria-pressed`, `role="status"` live toast, error rollback + Retry button, WCAG AA contrast (`text-slate-400`), >=36-40px touch targets, and `prefers-reduced-motion` support (`index.css`).
+
 ## [0.7.2] - 2026-12-22
 ### Changed
 - Assigned clean production domain `creasepulse-api.vercel.app` and updated `devvit.json` (`permissions.http.domains`) and `.env.example`.

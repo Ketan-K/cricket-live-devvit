@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   addWebViewModeListener,
   connectRealtime,
@@ -8,8 +8,8 @@ import {
   requestExpandedMode,
 } from '@devvit/web/client';
 import type { JsonValue } from '@devvit/web/shared';
-import { Maximize2, Sparkles } from 'lucide-react';
-import { getTeamFlag, toRealtimeChannel } from '../shared/formats';
+import { Maximize2, RefreshCw, Sparkles } from 'lucide-react';
+import { formatCompactCount, getTeamFlag, toRealtimeChannel } from '../shared/formats';
 import type {
   FeedMode,
   MatchConfig,
@@ -21,10 +21,12 @@ import type {
   RealtimeEvent,
 } from '../shared/types';
 import { ScoreboardHeader } from './components/ScoreboardHeader';
+import { LiveTab } from './components/LiveTab';
 import { LivePollsTab } from './components/LivePollsTab';
+import { ScorecardTab } from './components/ScorecardTab';
 import { FanDugoutTab } from './components/FanDugoutTab';
 import { ModControlDrawer } from './components/ModControlDrawer';
-import { SparkleBurst, type SparkleTrigger } from './components/SparkleBurst';
+import { WinProbabilityBar } from './components/WinProbabilityBar';
 import { CricketBatIcon, CricketStumpsIcon } from './components/CricketIcons';
 
 const STADIUM_REACTIONS: Array<{ id: ReactionType; emoji: string; label: string }> = [
@@ -35,14 +37,125 @@ const STADIUM_REACTIONS: Array<{ id: ReactionType; emoji: string; label: string 
   { id: 'clutch', emoji: '😱', label: 'Clutch' },
 ];
 
+interface CheerAndReactionsBarProps {
+  config: MatchConfig;
+  cheers: MatchSnapshot['cheers'];
+  reactions: ReactionCounts;
+  onCheer: (side: 'A' | 'B') => void;
+  onReaction: (reaction: ReactionType) => void;
+}
+
+function CheerAndReactionsBar({
+  config,
+  cheers,
+  reactions,
+  compact = false,
+  onCheer,
+  onReaction,
+}: CheerAndReactionsBarProps & { compact?: boolean }) {
+  const totalCheers = cheers.teamA + cheers.teamB;
+  const teamACheerPct = totalCheers > 0 ? Math.round((cheers.teamA / totalCheers) * 100) : 50;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          aria-label={`Cheer ${config.teamA.name} (${cheers.teamA} cheers)`}
+          onClick={() => onCheer('A')}
+          className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-[#F2F4F5] hover:brightness-125 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer tabular-nums"
+          style={{
+            borderColor: `${config.teamA.color}66`,
+            backgroundColor: `${config.teamA.color}22`,
+          }}
+        >
+          <span aria-hidden="true">{getTeamFlag(config.teamA.code)}</span>
+          <span>
+            {config.teamA.code} (
+            <span key={cheers.teamA} className="animate-cp-count">
+              {formatCompactCount(cheers.teamA)}
+            </span>
+            )
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={`Cheer ${config.teamB.name} (${cheers.teamB} cheers)`}
+          onClick={() => onCheer('B')}
+          className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-[#F2F4F5] hover:brightness-125 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer tabular-nums"
+          style={{
+            borderColor: `${config.teamB.color}66`,
+            backgroundColor: `${config.teamB.color}22`,
+          }}
+        >
+          <span aria-hidden="true">{getTeamFlag(config.teamB.code)}</span>
+          <span>
+            {config.teamB.code} (
+            <span key={cheers.teamB} className="animate-cp-count">
+              {formatCompactCount(cheers.teamB)}
+            </span>
+            )
+          </span>
+        </button>
+      </div>
+
+      <div
+        role="progressbar"
+        aria-label="Team cheer tug-of-war"
+        aria-valuenow={teamACheerPct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-1 w-full overflow-hidden rounded-full opacity-90"
+        style={{ backgroundColor: config.teamB.color }}
+      >
+        <div
+          className="h-full transition-all duration-300"
+          style={{
+            width: `${teamACheerPct}%`,
+            backgroundColor: config.teamA.color,
+          }}
+        />
+      </div>
+
+      {!compact && (
+        <div className="grid grid-cols-5 gap-1.5">
+          {STADIUM_REACTIONS.map((r) => {
+            const count = reactions?.[r.id] ?? 0;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                aria-label={`${r.label} reaction (${count})`}
+                onClick={() => onReaction(r.id)}
+                className="flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#131F23] px-1.5 py-1 text-xs font-medium text-[#D7DADC] hover:bg-[#1A282D] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer tabular-nums"
+                title={r.label}
+              >
+                {r.id === 'sixer' ? (
+                  <CricketBatIcon className="h-3.5 w-3.5 text-[#FF4500]" />
+                ) : r.id === 'wicket' ? (
+                  <CricketStumpsIcon className="h-3.5 w-3.5 text-rose-400" />
+                ) : (
+                  <span aria-hidden="true">{r.emoji}</span>
+                )}
+                <span key={count} className="animate-cp-count text-[#8BA2AD]">
+                  {formatCompactCount(count)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
   const [connected, setConnected] = useState(false);
-  const [activeTab, setActiveTab] = useState<'polls' | 'dugout'>('polls');
+  const [activeTab, setActiveTab] = useState<'live' | 'scorecard' | 'squads'>('live');
   const [showModDrawer, setShowModDrawer] = useState(false);
-  const [sparkle, setSparkle] = useState<SparkleTrigger | null>(null);
   const [isInline, setIsInline] = useState<boolean>(() => {
     if ((window as unknown as { __CP_MODE__?: string }).__CP_MODE__ === 'expanded') {
       return false;
@@ -68,10 +181,6 @@ export default function App() {
     };
   }, []);
 
-  function fireSparkle(kind: SparkleTrigger['kind'], color?: string) {
-    setSparkle({ id: Date.now() + Math.random(), kind, color });
-  }
-
   function handleOpenExpanded(e: React.MouseEvent<HTMLButtonElement>) {
     try {
       requestExpandedMode(e.nativeEvent, 'expanded');
@@ -80,32 +189,53 @@ export default function App() {
     }
   }
 
-  function showToast(msg: string) {
-    setToast(msg);
+  function showToast(msg: string, kind: 'ok' | 'err' = 'ok') {
+    setToast({ msg, kind });
     window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 2200);
+      setToast((curr) => (curr?.msg === msg ? null : curr));
+    }, 2400);
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const res = await fetch('/api/match/snapshot');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as MatchSnapshot;
-        if (!cancelled) setSnapshot(data);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load match');
-      }
+  const loadSnapshot = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetch('/api/match/snapshot');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as MatchSnapshot;
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load match');
     }
-    void load();
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
+  useEffect(() => {
+    void loadSnapshot();
+  }, [loadSnapshot]);
+
+  // Fallback live polling when Devvit Realtime is disconnected (e.g. local browser preview)
+  useEffect(() => {
+    if (connected) return;
+    const timer = window.setInterval(() => {
+      void loadSnapshot();
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [connected, loadSnapshot]);
+
   const matchId = snapshot?.config.matchId;
+
+  const refreshScorecards = useCallback(async () => {
+    try {
+      const res = await fetch('/api/match/scorecards');
+      if (!res.ok) return;
+      const data = (await res.json()) as { scorecards?: MatchState['scorecards'] };
+      if (!data.scorecards) return;
+      setSnapshot((prev) =>
+        prev ? { ...prev, state: { ...prev.state, scorecards: data.scorecards } } : prev
+      );
+    } catch {
+      // Non-fatal: full snapshot refresh will reconcile on reconnect
+    }
+  }, []);
 
   useEffect(() => {
     if (!matchId) return;
@@ -118,18 +248,52 @@ export default function App() {
         onDisconnect: () => setConnected(false),
         onMessage: (raw) => {
           const event = raw as unknown as RealtimeEvent;
+          if (event.type === 'SCORE_UPDATE' && event.scorecardsUpdated) {
+            void refreshScorecards();
+          }
           setSnapshot((prev) => {
             if (!prev) return prev;
             switch (event.type) {
               case 'SCORE_UPDATE': {
-                const lastBall = event.state.recentBalls[event.state.recentBalls.length - 1];
-                if (lastBall === '6') fireSparkle('six', '#10b981');
-                else if (lastBall === '4') fireSparkle('four', '#38bdf8');
-                else if (lastBall === 'W') fireSparkle('wicket', '#f43f5e');
+                if (
+                  typeof event.ticker.version === 'number' &&
+                  typeof prev.state.version === 'number' &&
+                  event.ticker.version < prev.state.version
+                ) {
+                  return prev;
+                }
+                let nextCommentary = prev.state.commentary;
+                if (event.newCommentary && event.newCommentary.length > 0) {
+                  const seen = new Set<string>();
+                  nextCommentary = [...event.newCommentary, ...(prev.state.commentary ?? [])]
+                    .filter((entry) => {
+                      if (seen.has(entry.id)) return false;
+                      seen.add(entry.id);
+                      return true;
+                    })
+                    .slice(0, 40);
+                }
+
+                let nextMomentum = prev.momentum;
+                if (event.momentumDelta) {
+                  const delta = event.momentumDelta;
+                  const deltaInnings = delta.innings ?? event.ticker.innings;
+                  const filtered = prev.momentum.filter(
+                    (o) => (o.innings ?? 1) !== deltaInnings || o.over !== delta.over
+                  );
+                  nextMomentum = [...filtered, { ...delta, innings: deltaInnings }]
+                    .sort((a, b) => (a.innings ?? 1) - (b.innings ?? 1) || a.over - b.over)
+                    .slice(-40);
+                }
+
                 return {
                   ...prev,
-                  state: event.state,
-                  momentum: event.momentum ?? prev.momentum,
+                  state: {
+                    ...event.ticker,
+                    ...(prev.state.scorecards ? { scorecards: prev.state.scorecards } : {}),
+                    ...(nextCommentary ? { commentary: nextCommentary } : {}),
+                  },
+                  momentum: nextMomentum,
                 };
               }
               case 'POLL_OPEN':
@@ -173,7 +337,7 @@ export default function App() {
   }, [matchId]);
 
   async function handlePollVote(pollId: string, optionId: string) {
-    // Optimistic UI update
+    const previous = snapshot;
     setSnapshot((prev) => {
       if (!prev) return prev;
       return {
@@ -190,12 +354,13 @@ export default function App() {
       };
     });
 
-    const res = await fetch('/api/match/poll/vote', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pollId, optionId }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/match/poll/vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pollId, optionId }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { counts: Record<string, number> };
       setSnapshot((prev) =>
         prev
@@ -208,16 +373,14 @@ export default function App() {
           : prev
       );
       showToast('Vote recorded!');
-      fireSparkle('vote', '#10b981');
+    } catch {
+      if (previous) setSnapshot(previous);
+      showToast('Could not record vote. Please retry.', 'err');
     }
   }
 
   async function handleCheer(side: 'A' | 'B') {
-    fireSparkle(
-      side === 'A' ? 'cheerA' : 'cheerB',
-      side === 'A' ? snapshot?.config.teamA.color : snapshot?.config.teamB.color
-    );
-    // Optimistic bump for instant 1-tap feedback
+    const previous = snapshot;
     setSnapshot((prev) =>
       prev
         ? {
@@ -230,19 +393,23 @@ export default function App() {
         : prev
     );
 
-    const res = await fetch('/api/match/dugout/cheer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ side }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/match/dugout/cheer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ side }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { cheers: MatchSnapshot['cheers'] };
       setSnapshot((prev) => (prev ? { ...prev, cheers: data.cheers } : prev));
+    } catch {
+      if (previous) setSnapshot(previous);
+      showToast('Could not send cheer.', 'err');
     }
   }
 
   async function handleReaction(reaction: ReactionType) {
-    fireSparkle(reaction);
+    const previous = snapshot;
     setSnapshot((prev) =>
       prev
         ? {
@@ -255,55 +422,65 @@ export default function App() {
         : prev
     );
 
-    const res = await fetch('/api/match/dugout/react', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reaction }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/match/dugout/react', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reaction }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { reactions: ReactionCounts };
       setSnapshot((prev) => (prev ? { ...prev, reactions: data.reactions } : prev));
+    } catch {
+      if (previous) setSnapshot(previous);
+      showToast('Could not send reaction.', 'err');
     }
   }
 
   async function handleMvpVote(playerName: string) {
-    const res = await fetch('/api/match/mvp/vote', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerName }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/match/mvp/vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerName }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { counts: Record<string, number> };
       setSnapshot((prev) =>
         prev ? { ...prev, mvpCounts: data.counts, userMvpVote: playerName } : prev
       );
       showToast(`MVP vote: ${playerName}`);
-      fireSparkle('vote', '#f59e0b');
+    } catch {
+      showToast('Could not submit MVP vote.', 'err');
     }
   }
 
   async function handlePushScore(patch: Partial<MatchState>, newOver?: OverSummary) {
-    const res = await fetch('/api/mod/score', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ patch, newOver }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/mod/score', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patch, newOver }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { state: MatchState; momentum: OverSummary[] };
       setSnapshot((prev) =>
         prev ? { ...prev, state: data.state, momentum: data.momentum } : prev
       );
       showToast('Live score broadcast!');
+    } catch {
+      showToast('Failed to broadcast score update.', 'err');
     }
   }
 
   async function handleCreatePoll(question: string, options: string[]) {
-    const res = await fetch('/api/mod/poll/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, options }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/mod/poll/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, options }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { poll: MatchSnapshot['polls'][number] };
       setSnapshot((prev) =>
         prev
@@ -313,8 +490,10 @@ export default function App() {
             }
           : prev
       );
-      setActiveTab('polls');
+      setActiveTab('live');
       showToast('Live poll launched!');
+    } catch {
+      showToast('Failed to launch poll.', 'err');
     }
   }
 
@@ -323,12 +502,13 @@ export default function App() {
     externalMatchId: string,
     syncNow: boolean
   ): Promise<string | undefined> {
-    const res = await fetch('/api/mod/feed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ feedMode, externalMatchId, syncNow }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/mod/feed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feedMode, externalMatchId, syncNow }),
+      });
+      if (!res.ok) return 'Failed to update feed config.';
       const data = (await res.json()) as {
         config: MatchConfig;
         syncedState: MatchState | null;
@@ -348,36 +528,42 @@ export default function App() {
       }
       showToast(data.syncedState ? 'Live feed synced!' : 'Feed config saved!');
       return undefined;
+    } catch {
+      return 'Network error updating feed config.';
     }
-    return 'Failed to update feed config.';
   }
 
   if (error) {
     return (
-      <div className="p-6 text-center text-sm text-rose-400">
-        Unable to load Match Center: {error}
+      <div className="mx-auto max-w-md p-6 text-center space-y-3">
+        <p className="text-sm text-rose-300">Unable to load Match Center: {error}</p>
+        <button
+          type="button"
+          onClick={() => void loadSnapshot()}
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#FF4500] px-4 py-2 text-xs font-bold text-white hover:bg-[#FF5719] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Retry
+        </button>
       </div>
     );
   }
 
   if (!snapshot) {
     return (
-      <div className="mx-auto max-w-2xl space-y-3 p-3 animate-pulse">
-        <div className="h-36 rounded-2xl bg-slate-900 border border-slate-800" />
-        <div className="h-10 rounded-xl bg-slate-900 border border-slate-800" />
-        <div className="h-32 rounded-2xl bg-slate-900 border border-slate-800" />
+      <div className="mx-auto max-w-2xl space-y-3 p-3 animate-pulse" aria-busy="true">
+        <div className="h-32 rounded-xl bg-[#131F23] border border-white/10" />
+        <div className="h-10 rounded-lg bg-[#131F23] border border-white/10" />
+        <div className="h-28 rounded-xl bg-[#131F23] border border-white/10" />
       </div>
     );
   }
 
-  const totalCheers = snapshot.cheers.teamA + snapshot.cheers.teamB;
-  const teamACheerPct = totalCheers > 0 ? Math.round((snapshot.cheers.teamA / totalCheers) * 100) : 50;
   const featuredPolls = snapshot.polls.slice(0, 1);
 
   if (isInline) {
     return (
-      <main className="mx-auto flex h-screen max-w-2xl flex-col justify-between overflow-hidden p-2.5">
-        <SparkleBurst trigger={sparkle} />
+      <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-between gap-2 overflow-y-auto p-2.5">
 
         <div className="space-y-2">
           <ScoreboardHeader
@@ -389,92 +575,33 @@ export default function App() {
             onToggleModDrawer={handleOpenExpanded}
           />
 
-          {/* 1-Tap Cheer Bar + Tug-of-War */}
-          <div className="space-y-1">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => void handleCheer('A')}
-                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
-                style={{
-                  borderColor: `${snapshot.config.teamA.color}88`,
-                  backgroundColor: `${snapshot.config.teamA.color}28`,
-                }}
-              >
-                <span aria-hidden="true">{getTeamFlag(snapshot.config.teamA.code)}</span>
-                <span>
-                  {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCheer('B')}
-                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
-                style={{
-                  borderColor: `${snapshot.config.teamB.color}88`,
-                  backgroundColor: `${snapshot.config.teamB.color}28`,
-                }}
-              >
-                <span aria-hidden="true">{getTeamFlag(snapshot.config.teamB.code)}</span>
-                <span>
-                  {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
-                </span>
-              </button>
-            </div>
-            <div
-              className="h-1.5 w-full overflow-hidden rounded-full opacity-90"
-              style={{ backgroundColor: snapshot.config.teamB.color }}
-            >
-              <div
-                className="h-full transition-all duration-300"
-                style={{
-                  width: `${teamACheerPct}%`,
-                  backgroundColor: snapshot.config.teamA.color,
-                }}
-              />
-            </div>
-          </div>
+          <WinProbabilityBar config={snapshot.config} state={snapshot.state} />
 
-          {/* 1-Tap Stadium Reactions Row */}
-          <div className="grid grid-cols-5 gap-1.5">
-            {STADIUM_REACTIONS.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => void handleReaction(r.id)}
-                className="flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-1.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-500/40 hover:bg-slate-800 active:scale-95 transition cursor-pointer tabular-nums"
-                title={r.label}
-              >
-                {r.id === 'sixer' ? (
-                  <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400" />
-                ) : r.id === 'wicket' ? (
-                  <CricketStumpsIcon className="h-3.5 w-3.5 text-rose-400" />
-                ) : (
-                  <span>{r.emoji}</span>
-                )}
-                <span className="text-slate-400">{snapshot.reactions?.[r.id] ?? 0}</span>
-              </button>
-            ))}
-          </div>
+          <CheerAndReactionsBar
+            config={snapshot.config}
+            cheers={snapshot.cheers}
+            reactions={snapshot.reactions}
+            compact
+            onCheer={(side) => void handleCheer(side)}
+            onReaction={(r) => void handleReaction(r)}
+          />
 
-          {/* Single Featured Poll (fits cleanly inside inline height) */}
           {featuredPolls.length > 0 ? (
             <LivePollsTab polls={featuredPolls} compact onVote={handlePollVote} />
           ) : (
-            <div className="rounded-xl border border-slate-800/90 bg-slate-900/70 px-3 py-2.5 text-center text-[11px] text-slate-400">
-              Live polls &amp; MVP voting open in the Full Match Arena
+            <div className="rounded-xl border border-white/10 bg-[#131F23] px-3 py-2.5 text-center text-xs text-[#8BA2AD]">
+              Scorecard, live polls &amp; MVP voting inside the Full Match Arena
             </div>
           )}
         </div>
 
-        {/* Expand CTA */}
         <button
           type="button"
           onClick={handleOpenExpanded}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-lg hover:bg-emerald-400 active:scale-[0.99] transition cursor-pointer"
+          className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-full bg-[#FF4500] px-4 py-2 text-xs font-bold text-white hover:bg-[#FF5719] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer"
         >
           <Maximize2 className="h-3.5 w-3.5" />
-          Open Full Match Arena (All Polls, Momentum &amp; MVP)
+          Open Full Match Arena
         </button>
       </main>
     );
@@ -482,7 +609,6 @@ export default function App() {
 
   return (
     <main className="mx-auto max-w-2xl space-y-2.5 p-2.5 sm:p-3">
-      <SparkleBurst trigger={sparkle} />
 
       <ScoreboardHeader
         config={snapshot.config}
@@ -493,9 +619,17 @@ export default function App() {
       />
 
       {toast && (
-        <div className="animate-cp-pop flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-center text-xs font-semibold text-emerald-300">
-          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-          {toast}
+        <div
+          role="status"
+          aria-live="polite"
+          className={`animate-cp-pop pointer-events-none fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center justify-center gap-1.5 rounded-full border px-3.5 py-1.5 text-center text-xs font-semibold shadow-lg backdrop-blur-sm ${
+            toast.kind === 'err'
+              ? 'border-rose-500/40 bg-[#131F23]/95 text-rose-200'
+              : 'border-white/15 bg-[#1A282D]/95 text-[#F2F4F5]'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[#FF4500]" />
+          {toast.msg}
         </div>
       )}
 
@@ -504,119 +638,82 @@ export default function App() {
           config={snapshot.config}
           state={snapshot.state}
           onClose={() => setShowModDrawer(false)}
-          onPushScore={handlePushScore}
           onCreatePoll={handleCreatePoll}
           onUpdateFeed={handleUpdateFeed}
+          onPushScore={handlePushScore}
         />
       )}
 
-      {/* Above-the-fold 1-Tap Cheer Bar + Tug-of-War */}
-      <div className="space-y-1.5">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => void handleCheer('A')}
-            className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
-            style={{
-              borderColor: `${snapshot.config.teamA.color}88`,
-              backgroundColor: `${snapshot.config.teamA.color}28`,
-            }}
-          >
-            <span aria-hidden="true">{getTeamFlag(snapshot.config.teamA.code)}</span>
-            <span>
-              {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCheer('B')}
-            className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
-            style={{
-              borderColor: `${snapshot.config.teamB.color}88`,
-              backgroundColor: `${snapshot.config.teamB.color}28`,
-            }}
-          >
-            <span aria-hidden="true">{getTeamFlag(snapshot.config.teamB.code)}</span>
-            <span>
-              {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
-            </span>
-          </button>
-        </div>
+      <WinProbabilityBar config={snapshot.config} state={snapshot.state} />
 
-        <div
-          className="h-1.5 w-full overflow-hidden rounded-full opacity-90"
-          style={{ backgroundColor: snapshot.config.teamB.color }}
-        >
-          <div
-            className="h-full transition-all duration-300"
-            style={{
-              width: `${teamACheerPct}%`,
-              backgroundColor: snapshot.config.teamA.color,
-            }}
-          />
-        </div>
+      <CheerAndReactionsBar
+        config={snapshot.config}
+        cheers={snapshot.cheers}
+        reactions={snapshot.reactions}
+        onCheer={(side) => void handleCheer(side)}
+        onReaction={(r) => void handleReaction(r)}
+      />
 
-        {/* 1-Tap Stadium Reactions Row */}
-        <div className="grid grid-cols-5 gap-1.5">
-          {STADIUM_REACTIONS.map((r) => (
+      {/* Reddit-Style Underline 3-Tab Navigation */}
+      <div
+        role="tablist"
+        aria-label="Match Center sections"
+        className="grid grid-cols-3 border-b border-white/10 bg-[#131F23] rounded-t-xl"
+      >
+        {(
+          [
+            { id: 'live', label: snapshot.polls.length > 0 ? `Live (${snapshot.polls.length})` : 'Live' },
+            { id: 'scorecard', label: 'Scorecard' },
+            { id: 'squads', label: 'Squads & MVP' },
+          ] as const
+        ).map((tab, idx, arr) => {
+          const isActive = activeTab === tab.id;
+          return (
             <button
-              key={r.id}
+              key={tab.id}
               type="button"
-              onClick={() => void handleReaction(r.id)}
-              className="flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-1.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-500/40 hover:bg-slate-800 active:scale-95 transition cursor-pointer tabular-nums"
-              title={r.label}
+              role="tab"
+              aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') {
+                  setActiveTab(arr[(idx + 1) % arr.length]!.id);
+                } else if (e.key === 'ArrowLeft') {
+                  setActiveTab(arr[(idx - 1 + arr.length) % arr.length]!.id);
+                }
+              }}
+              className={`min-h-[38px] border-b-2 py-2 px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] cursor-pointer ${
+                isActive
+                  ? 'border-[#FF4500] text-[#F2F4F5]'
+                  : 'border-transparent text-[#8BA2AD] hover:text-[#F2F4F5]'
+              }`}
             >
-              {r.id === 'sixer' ? (
-                <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400" />
-              ) : r.id === 'wicket' ? (
-                <CricketStumpsIcon className="h-3.5 w-3.5 text-rose-400" />
-              ) : (
-                <span>{r.emoji}</span>
-              )}
-              <span className="text-slate-400">{snapshot.reactions?.[r.id] ?? 0}</span>
+              {tab.label}
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-900 p-1 border border-slate-800">
-        <button
-          type="button"
-          onClick={() => setActiveTab('polls')}
-          className={`rounded-lg py-1.5 text-xs font-bold transition cursor-pointer ${
-            activeTab === 'polls'
-              ? 'bg-emerald-500 text-slate-950 shadow'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          Live Polls ({snapshot.polls.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('dugout')}
-          className={`rounded-lg py-1.5 text-xs font-bold transition cursor-pointer ${
-            activeTab === 'dugout'
-              ? 'bg-emerald-500 text-slate-950 shadow'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          Fan Dugout & MVP
-        </button>
-      </div>
-
-      {activeTab === 'polls' ? (
-        <LivePollsTab polls={snapshot.polls} onVote={handlePollVote} />
-      ) : (
+      {activeTab === 'live' && (
+        <LiveTab
+          config={snapshot.config}
+          state={snapshot.state}
+          momentum={snapshot.momentum}
+          polls={snapshot.polls}
+          onVote={handlePollVote}
+        />
+      )}
+      {activeTab === 'scorecard' && (
+        <ScorecardTab config={snapshot.config} state={snapshot.state} />
+      )}
+      {activeTab === 'squads' && (
         <FanDugoutTab
           config={snapshot.config}
-          cheers={snapshot.cheers}
-          momentum={snapshot.momentum}
           mvpCounts={snapshot.mvpCounts}
           userMvpVote={snapshot.userMvpVote}
           paymentsEnabled={snapshot.monetization.paymentsEnabled}
           skus={snapshot.monetization.skus}
-          onCheer={handleCheer}
           onVoteMvp={handleMvpVote}
         />
       )}

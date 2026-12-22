@@ -8,7 +8,11 @@ import { PollService } from './PollService';
 const DEFAULT_CRICAPI_BASE = 'https://api.cricapi.com/v1';
 
 export class FeedSyncService {
-  private static async getAdapter(): Promise<{ adapter: ExternalApiAdapter; hasKey: boolean }> {
+  private static async getAdapter(): Promise<{
+    adapter: ExternalApiAdapter;
+    hasKey: boolean;
+    baseUrl: string;
+  }> {
     const envKey = process.env.CRICAPI_KEY?.trim();
     const envBase = process.env.CRICAPI_BASE_URL?.trim();
 
@@ -24,6 +28,7 @@ export class FeedSyncService {
     return {
       adapter: new ExternalApiAdapter(baseUrl, apiKey),
       hasKey: Boolean(apiKey),
+      baseUrl,
     };
   }
 
@@ -31,14 +36,22 @@ export class FeedSyncService {
    * Syncs a single match from its configured external cricket feed
    * and broadcasts `SCORE_UPDATE` if new data is returned.
    */
-  static async syncMatch(matchId: string): Promise<{ state: MatchState | null; error?: string }> {
+  static async syncMatch(
+    matchId: string,
+    options?: { bypassCache?: boolean }
+  ): Promise<{ state: MatchState | null; error?: string }> {
     const config = await MatchService.getConfig(matchId);
     if (config.feedMode !== 'EXTERNAL_API' || !config.externalMatchId) {
       return { state: null, error: 'Set Feed Mode to Auto API and provide External Match ID.' };
     }
 
-    const { adapter, hasKey } = await this.getAdapter();
-    if (!hasKey) {
+    const { adapter, hasKey, baseUrl } = await this.getAdapter();
+    const isCrexOrProxy =
+      config.externalMatchId.includes('crex.com') ||
+      config.externalMatchId.startsWith('crex:') ||
+      !baseUrl.includes('cricapi.com');
+
+    if (!hasKey && !isCrexOrProxy) {
       return {
         state: null,
         error: 'CRICAPI_KEY is not configured in .env or Reddit App Settings.',
@@ -46,7 +59,9 @@ export class FeedSyncService {
     }
 
     try {
-      const patch = await adapter.fetchLatestState(config);
+      const patch = await adapter.fetchLatestState(config, {
+        bypassCache: options?.bypassCache,
+      });
       if (!patch) {
         return { state: null, error: 'No score data returned from external API.' };
       }
@@ -99,18 +114,62 @@ export class FeedSyncService {
    * with `feedMode === 'EXTERNAL_API'`. Triggered by the Devvit Scheduler cron.
    */
   static async syncAllActiveMatches(): Promise<number> {
-    const allConfigs = await redis.hGetAll('events:index');
+    const activeMap = await redis.hGetAll('events:active');
+    let candidateIds = Object.keys(activeMap);
+
+    // Backfill `events:active` from `events:index` for matches created before active-index tracking
+    if (candidateIds.length === 0) {
+      const allConfigs = await redis.hGetAll('events:index');
+      const entries = Object.values(allConfigs).map((raw) => JSON.parse(raw) as MatchConfig);
+      candidateIds = entries
+        .filter((c) => c.feedMode === 'EXTERNAL_API' && Boolean(c.externalMatchId))
+        .map((c) => c.matchId);
+      if (candidateIds.length > 0) {
+        await redis.hSet(
+          'events:active',
+          Object.fromEntries(candidateIds.map((id) => [id, '1']))
+        );
+      }
+    }
+
+    if (candidateIds.length === 0) return 0;
+
     let syncedCount = 0;
+    const BATCH_SIZE = 5;
 
-    for (const rawConfig of Object.values(allConfigs)) {
-      const config = JSON.parse(rawConfig) as MatchConfig;
-      if (config.feedMode !== 'EXTERNAL_API' || !config.externalMatchId) continue;
+    for (let i = 0; i < candidateIds.length; i += BATCH_SIZE) {
+      const batch = candidateIds.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(async (matchId) => {
+          const [config, ticker] = await Promise.all([
+            MatchService.getConfig(matchId),
+            MatchService.getTicker(matchId),
+          ]);
 
-      const state = await MatchService.getState(config.matchId);
-      if (state.status === 'COMPLETED') continue;
+          if (ticker.status === 'COMPLETED') {
+            await redis.hDel('events:active', [matchId]);
+            return false;
+          }
 
-      const { state: updated } = await this.syncMatch(config.matchId);
-      if (updated) syncedCount += 1;
+          if (config.feedMode !== 'EXTERNAL_API' || !config.externalMatchId) {
+            return false;
+          }
+
+          // Smart throttling: poll UPCOMING matches every 3 minutes instead of every 1 minute
+          if (ticker.status === 'UPCOMING' && Date.now() - ticker.updatedAt < 180_000) {
+            return false;
+          }
+
+          const { state: updated } = await this.syncMatch(matchId);
+          return Boolean(updated);
+        })
+      );
+
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) {
+          syncedCount += 1;
+        }
+      }
     }
 
     return syncedCount;

@@ -15,12 +15,34 @@ function pollVotersKey(matchId: string, pollId: string): string {
   return `match:${matchId}:poll:${pollId}:voters`;
 }
 
-function parseCounts(raw: Record<string, string>, options: PollOption[]): Record<string, number> {
+export function parseCounts(
+  raw: Record<string, string>,
+  options: PollOption[]
+): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const opt of options) {
     counts[opt.id] = Number.parseInt(raw[opt.id] ?? '0', 10) || 0;
   }
   return counts;
+}
+
+/**
+ * Pure poll vote tally transition helper (first vote, duplicate no-op, or vote switch).
+ */
+export function applyPollVoteCounts(
+  counts: Record<string, number>,
+  optionId: string,
+  previousVote?: string
+): Record<string, number> {
+  if (previousVote === optionId) {
+    return { ...counts };
+  }
+  const next = { ...counts };
+  if (previousVote) {
+    next[previousVote] = Math.max(0, (next[previousVote] ?? 0) - 1);
+  }
+  next[optionId] = (next[optionId] ?? 0) + 1;
+  return next;
 }
 
 export class PollService {

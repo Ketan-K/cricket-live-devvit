@@ -1,6 +1,7 @@
 import { redis } from '@devvit/web/server';
-import type { MatchConfig, MatchState, MatchStatus } from '../../shared/types';
-import type { FeedAdapter } from './FeedAdapter';
+import { formatOvers, oversToBalls } from '../../shared/formats';
+import type { BallEvent, MatchConfig, MatchState, MatchStatus } from '../../shared/types';
+import type { FeedAdapter, FetchStateOptions } from './FeedAdapter';
 
 const CACHE_TTL_SECONDS = 20;
 
@@ -32,7 +33,7 @@ export function parseExternalCricketPayload(
   config: MatchConfig
 ): Partial<MatchState> | null {
   // Case 1: Generic normalized JSON payload (e.g. custom Cloudflare Worker / relay)
-  if (typeof raw.runs === 'number' || typeof raw.overs === 'string') {
+  if (typeof raw.runs === 'number' || typeof raw.overs === 'string' || typeof raw.ballsBowled === 'number') {
     const statusRaw = typeof raw.status === 'string' ? raw.status.toUpperCase() : undefined;
     const validStatus: MatchStatus | undefined =
       statusRaw === 'UPCOMING' ||
@@ -42,9 +43,25 @@ export function parseExternalCricketPayload(
         ? statusRaw
         : undefined;
 
+    const rawOvers = typeof raw.overs === 'string' ? raw.overs : undefined;
+    const ballsBowled =
+      typeof raw.ballsBowled === 'number'
+        ? Math.max(0, Math.floor(raw.ballsBowled))
+        : rawOvers !== undefined
+          ? oversToBalls(rawOvers)
+          : undefined;
+
+    const recentBalls = Array.isArray(raw.recentBalls)
+      ? raw.recentBalls.map(String).slice(-12)
+      : undefined;
+
+    const recentBallEvents = Array.isArray(raw.recentBallEvents)
+      ? (raw.recentBallEvents as BallEvent[]).slice(-12)
+      : undefined;
+
     return {
       ...(validStatus ? { status: validStatus } : {}),
-      ...(typeof raw.innings === 'number' && (raw.innings === 1 || raw.innings === 2)
+      ...(typeof raw.innings === 'number' && raw.innings >= 1 && raw.innings <= 4
         ? { innings: raw.innings }
         : {}),
       ...(raw.battingTeam === 'A' || raw.battingTeam === 'B'
@@ -52,16 +69,44 @@ export function parseExternalCricketPayload(
         : {}),
       ...(typeof raw.runs === 'number' ? { runs: raw.runs } : {}),
       ...(typeof raw.wickets === 'number' ? { wickets: raw.wickets } : {}),
-      ...(typeof raw.overs === 'string' ? { overs: raw.overs } : {}),
+      ...(rawOvers !== undefined ? { overs: rawOvers } : {}),
+      ...(ballsBowled !== undefined ? { ballsBowled } : {}),
       ...(typeof raw.target === 'number' ? { target: raw.target } : {}),
+      ...(typeof raw.firstInningsScore === 'string'
+        ? { firstInningsScore: raw.firstInningsScore }
+        : {}),
+      ...(Array.isArray(raw.inningsSummaries)
+        ? { inningsSummaries: raw.inningsSummaries as MatchState['inningsSummaries'] }
+        : {}),
+      ...(typeof raw.scheduledStart === 'string' ? { scheduledStart: raw.scheduledStart } : {}),
+      ...(typeof raw.resultText === 'string' ? { resultText: raw.resultText } : {}),
       ...(typeof raw.toss === 'string' ? { toss: raw.toss } : {}),
       ...(typeof raw.powerplay === 'string' ? { powerplay: raw.powerplay } : {}),
       ...(typeof raw.partnership === 'string' ? { partnership: raw.partnership } : {}),
       ...(typeof raw.striker === 'string' ? { striker: raw.striker } : {}),
       ...(typeof raw.nonStriker === 'string' ? { nonStriker: raw.nonStriker } : {}),
       ...(typeof raw.bowler === 'string' ? { bowler: raw.bowler } : {}),
-      ...(Array.isArray(raw.recentBalls)
-        ? { recentBalls: raw.recentBalls.map(String).slice(-12) }
+      ...(raw.strikerStats && typeof raw.strikerStats === 'object'
+        ? { strikerStats: raw.strikerStats as MatchState['strikerStats'] }
+        : {}),
+      ...(raw.nonStrikerStats && typeof raw.nonStrikerStats === 'object'
+        ? { nonStrikerStats: raw.nonStrikerStats as MatchState['nonStrikerStats'] }
+        : {}),
+      ...(raw.bowlerStats && typeof raw.bowlerStats === 'object'
+        ? { bowlerStats: raw.bowlerStats as MatchState['bowlerStats'] }
+        : {}),
+      ...(Array.isArray(raw.scorecards)
+        ? { scorecards: raw.scorecards as MatchState['scorecards'] }
+        : {}),
+      ...(Array.isArray(raw.commentary)
+        ? { commentary: raw.commentary as MatchState['commentary'] }
+        : {}),
+      ...(recentBalls ? { recentBalls } : {}),
+      ...(recentBallEvents ? { recentBallEvents } : {}),
+      ...(raw.winProbability &&
+      typeof raw.winProbability === 'object' &&
+      typeof (raw.winProbability as { teamA?: unknown }).teamA === 'number'
+        ? { winProbability: raw.winProbability as MatchState['winProbability'] }
         : {}),
       ...(typeof raw.headline === 'string' ? { headline: raw.headline } : {}),
       updatedAt: Date.now(),
@@ -85,7 +130,7 @@ export function parseExternalCricketPayload(
     status = 'LIVE';
   }
 
-  const innings: 1 | 2 = scores.length >= 2 ? 2 : 1;
+  const innings = Math.min(4, Math.max(1, scores.length || 1));
   const inningLabel = (latestScore?.inning ?? '').toLowerCase();
   const battingTeam: 'A' | 'B' =
     inningLabel.includes(config.teamB.name.toLowerCase()) ||
@@ -95,6 +140,13 @@ export function parseExternalCricketPayload(
 
   const target =
     innings === 2 && typeof firstScore?.r === 'number' ? firstScore.r + 1 : undefined;
+  const firstInningsScore =
+    innings >= 2 && typeof firstScore?.r === 'number'
+      ? `${firstScore.r}/${firstScore.w ?? 0} (${firstScore.o ?? 0} ov)`
+      : undefined;
+
+  const oversStr = typeof latestScore?.o === 'number' ? String(latestScore.o) : '0.0';
+  const ballsBowled = oversToBalls(oversStr);
 
   return {
     status,
@@ -102,8 +154,13 @@ export function parseExternalCricketPayload(
     battingTeam,
     runs: typeof latestScore?.r === 'number' ? latestScore.r : 0,
     wickets: typeof latestScore?.w === 'number' ? latestScore.w : 0,
-    overs: typeof latestScore?.o === 'number' ? String(latestScore.o) : '0.0',
+    ballsBowled,
+    overs: oversStr,
     ...(target ? { target } : {}),
+    ...(firstInningsScore ? { firstInningsScore } : {}),
+    ...(data.matchEnded && typeof data.status === 'string' && data.status.trim()
+      ? { resultText: data.status.trim() }
+      : {}),
     ...(typeof data.status === 'string' && data.status.trim()
       ? { headline: data.status.trim() }
       : {}),
@@ -124,22 +181,34 @@ export class ExternalApiAdapter implements FeedAdapter {
     private readonly apiKey?: string
   ) {}
 
-  async fetchLatestState(config: MatchConfig): Promise<Partial<MatchState> | null> {
+  async fetchLatestState(
+    config: MatchConfig,
+    options?: FetchStateOptions
+  ): Promise<Partial<MatchState> | null> {
     if (!this.baseUrl || !config.externalMatchId) {
       return null;
     }
 
     const cacheKey = `match:${config.matchId}:ext_cache`;
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      return JSON.parse(cached) as Partial<MatchState>;
+    if (!options?.bypassCache) {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached) as Partial<MatchState>;
+      }
     }
 
     const trimmedBase = this.baseUrl.replace(/\/$/, '');
     const isCricApi = trimmedBase.includes('cricapi.com');
+    const normalizedExternalId = config.externalMatchId.includes('crex.com/cricket-live-score/')
+      ? `crex:${(
+          config.externalMatchId
+            .replace(/^https?:\/\/(www\.)?crex\.com\/cricket-live-score\//, '')
+            .split('?')[0] ?? ''
+        ).replace(/\/+$/, '')}`
+      : config.externalMatchId;
     const url = isCricApi
-      ? `${trimmedBase}/match_info?apikey=${encodeURIComponent(this.apiKey ?? '')}&id=${encodeURIComponent(config.externalMatchId)}`
-      : `${trimmedBase}/matches/${encodeURIComponent(config.externalMatchId)}`;
+      ? `${trimmedBase}/match_info?apikey=${encodeURIComponent(this.apiKey ?? '')}&id=${encodeURIComponent(normalizedExternalId)}`
+      : `${trimmedBase}/matches/${encodeURIComponent(normalizedExternalId)}`;
 
     try {
       const res = await fetch(url, {
