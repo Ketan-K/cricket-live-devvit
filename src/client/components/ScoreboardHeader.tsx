@@ -1,6 +1,7 @@
 import { Radio, Shield } from 'lucide-react';
 import { getTeamFlag } from '../../shared/formats';
 import type { MatchConfig, MatchState } from '../../shared/types';
+import { CricketBallIcon, CricketBatIcon, CricketStumpsIcon } from './CricketIcons';
 
 interface ScoreboardHeaderProps {
   config: MatchConfig;
@@ -108,8 +109,9 @@ export function ScoreboardHeader({
             </span>
             {callout && (
               <span
-                className={`animate-cp-pop rounded-md px-1.5 py-0.5 text-[10px] font-black tracking-wider ${callout.className}`}
+                className={`animate-cp-pop inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black tracking-wider ${callout.className}`}
               >
+                {lastBall === 'W' && <CricketStumpsIcon className="h-3 w-3" />}
                 {callout.label}
               </span>
             )}
@@ -142,11 +144,13 @@ export function ScoreboardHeader({
 
       {/* Compact Batters & Bowler Strip */}
       <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1 rounded-xl bg-slate-950/70 px-2.5 py-1.5 text-[11px] border border-slate-800/80">
-        <div className="truncate text-slate-300">
-          <span className="text-emerald-400 font-bold">BAT</span> {state.striker} • {state.nonStriker}
+        <div className="flex items-center gap-1.5 truncate text-slate-300">
+          <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+          <span className="truncate">{state.striker} • {state.nonStriker}</span>
         </div>
-        <div className="truncate text-slate-300 sm:text-right">
-          <span className="text-sky-400 font-bold">BOWL</span> {state.bowler}
+        <div className="flex items-center gap-1.5 truncate text-slate-300 sm:justify-end">
+          <CricketBallIcon className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+          <span className="truncate">{state.bowler}</span>
         </div>
       </div>
 

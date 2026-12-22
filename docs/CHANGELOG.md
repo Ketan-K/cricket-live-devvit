@@ -2,6 +2,10 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.4.2] - 2026-12-22
+### Added
+- Created custom vector SVG cricket icons (`CricketBatIcon`, `CricketBallIcon`, `CricketStumpsIcon`) in `src/client/components/CricketIcons.tsx` and integrated them into `ScoreboardHeader` and the Stadium Reactions Bar.
+
 ## [0.4.1] - 2026-12-22
 ### Added
 - Added universal `getTeamFlag(codeOrName)` resolver in `src/shared/formats.ts` supporting international cricket flags (`🇮🇳`, `🇱🇰`, `🇦🇺`, etc.), franchise emblems, and `🏏` fallback.

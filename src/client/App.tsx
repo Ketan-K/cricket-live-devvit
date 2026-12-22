@@ -16,6 +16,7 @@ import { LivePollsTab } from './components/LivePollsTab';
 import { FanDugoutTab } from './components/FanDugoutTab';
 import { ModControlDrawer } from './components/ModControlDrawer';
 import { SparkleBurst, type SparkleTrigger } from './components/SparkleBurst';
+import { CricketBatIcon, CricketStumpsIcon } from './components/CricketIcons';
 
 const STADIUM_REACTIONS: Array<{ id: ReactionType; emoji: string; label: string }> = [
   { id: 'fire', emoji: '🔥', label: 'Fire' },
@@ -381,7 +382,13 @@ export default function App() {
               className="flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-1.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-500/40 hover:bg-slate-800 active:scale-95 transition cursor-pointer tabular-nums"
               title={r.label}
             >
-              <span>{r.emoji}</span>
+              {r.id === 'sixer' ? (
+                <CricketBatIcon className="h-3.5 w-3.5 text-emerald-400" />
+              ) : r.id === 'wicket' ? (
+                <CricketStumpsIcon className="h-3.5 w-3.5 text-rose-400" />
+              ) : (
+                <span>{r.emoji}</span>
+              )}
               <span className="text-slate-400">{snapshot.reactions?.[r.id] ?? 0}</span>
             </button>
           ))}
