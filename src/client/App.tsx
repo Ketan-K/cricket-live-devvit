@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { connectRealtime, disconnectRealtime } from '@devvit/web/client';
 import type { JsonValue } from '@devvit/web/shared';
-import { Flame } from 'lucide-react';
+import { Flame, Sparkles } from 'lucide-react';
 import { toRealtimeChannel } from '../shared/formats';
 import type { MatchSnapshot, MatchState, OverSummary, RealtimeEvent } from '../shared/types';
 import { ScoreboardHeader } from './components/ScoreboardHeader';
 import { LivePollsTab } from './components/LivePollsTab';
 import { FanDugoutTab } from './components/FanDugoutTab';
 import { ModControlDrawer } from './components/ModControlDrawer';
+import { SparkleBurst, type SparkleTrigger } from './components/SparkleBurst';
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
@@ -16,6 +17,11 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<'polls' | 'dugout'>('polls');
   const [showModDrawer, setShowModDrawer] = useState(false);
+  const [sparkle, setSparkle] = useState<SparkleTrigger | null>(null);
+
+  function fireSparkle(kind: SparkleTrigger['kind'], color?: string) {
+    setSparkle({ id: Date.now() + Math.random(), kind, color });
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -58,12 +64,17 @@ export default function App() {
           setSnapshot((prev) => {
             if (!prev) return prev;
             switch (event.type) {
-              case 'SCORE_UPDATE':
+              case 'SCORE_UPDATE': {
+                const lastBall = event.state.recentBalls[event.state.recentBalls.length - 1];
+                if (lastBall === '6') fireSparkle('six', '#10b981');
+                else if (lastBall === '4') fireSparkle('four', '#38bdf8');
+                else if (lastBall === 'W') fireSparkle('wicket', '#f43f5e');
                 return {
                   ...prev,
                   state: event.state,
                   momentum: event.momentum ?? prev.momentum,
                 };
+              }
               case 'POLL_OPEN':
                 return {
                   ...prev,
@@ -138,10 +149,15 @@ export default function App() {
           : prev
       );
       showToast('Vote recorded!');
+      fireSparkle('vote', '#10b981');
     }
   }
 
   async function handleCheer(side: 'A' | 'B') {
+    fireSparkle(
+      side === 'A' ? 'cheerA' : 'cheerB',
+      side === 'A' ? snapshot?.config.teamA.color : snapshot?.config.teamB.color
+    );
     // Optimistic bump for instant 1-tap feedback
     setSnapshot((prev) =>
       prev
@@ -178,6 +194,7 @@ export default function App() {
         prev ? { ...prev, mvpCounts: data.counts, userMvpVote: playerName } : prev
       );
       showToast(`MVP vote: ${playerName}`);
+      fireSparkle('vote', '#f59e0b');
     }
   }
 
@@ -235,8 +252,13 @@ export default function App() {
     );
   }
 
+  const totalCheers = snapshot.cheers.teamA + snapshot.cheers.teamB;
+  const teamACheerPct = totalCheers > 0 ? Math.round((snapshot.cheers.teamA / totalCheers) * 100) : 50;
+
   return (
     <main className="mx-auto max-w-2xl space-y-2.5 p-2.5 sm:p-3">
+      <SparkleBurst trigger={sparkle} />
+
       <ScoreboardHeader
         config={snapshot.config}
         state={snapshot.state}
@@ -246,7 +268,8 @@ export default function App() {
       />
 
       {toast && (
-        <div className="animate-cp-pop rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-center text-xs font-semibold text-emerald-300">
+        <div className="animate-cp-pop flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-center text-xs font-semibold text-emerald-300">
+          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
           {toast}
         </div>
       )}
@@ -260,32 +283,47 @@ export default function App() {
         />
       )}
 
-      {/* Above-the-fold 1-Tap Cheer Bar */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => void handleCheer('A')}
-          className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 active:scale-[0.97] transition cursor-pointer tabular-nums"
-          style={{
-            borderColor: `${snapshot.config.teamA.color}70`,
-            backgroundColor: `${snapshot.config.teamA.color}22`,
-          }}
+      {/* Above-the-fold 1-Tap Cheer Bar + Tug-of-War */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCheer('A')}
+            className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
+            style={{
+              borderColor: `${snapshot.config.teamA.color}88`,
+              backgroundColor: `${snapshot.config.teamA.color}28`,
+            }}
+          >
+            <Flame className="h-3.5 w-3.5 text-orange-400" />
+            {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCheer('B')}
+            className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-125 active:scale-[0.96] transition cursor-pointer tabular-nums"
+            style={{
+              borderColor: `${snapshot.config.teamB.color}88`,
+              backgroundColor: `${snapshot.config.teamB.color}28`,
+            }}
+          >
+            <Flame className="h-3.5 w-3.5 text-orange-400" />
+            {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
+          </button>
+        </div>
+
+        <div
+          className="h-1.5 w-full overflow-hidden rounded-full opacity-90"
+          style={{ backgroundColor: snapshot.config.teamB.color }}
         >
-          <Flame className="h-3.5 w-3.5 text-orange-400" />
-          {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
-        </button>
-        <button
-          type="button"
-          onClick={() => void handleCheer('B')}
-          className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 active:scale-[0.97] transition cursor-pointer tabular-nums"
-          style={{
-            borderColor: `${snapshot.config.teamB.color}70`,
-            backgroundColor: `${snapshot.config.teamB.color}22`,
-          }}
-        >
-          <Flame className="h-3.5 w-3.5 text-orange-400" />
-          {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
-        </button>
+          <div
+            className="h-full transition-all duration-300"
+            style={{
+              width: `${teamACheerPct}%`,
+              backgroundColor: snapshot.config.teamA.color,
+            }}
+          />
+        </div>
       </div>
 
       {/* Navigation Tabs */}

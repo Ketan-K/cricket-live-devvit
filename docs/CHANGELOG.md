@@ -2,6 +2,11 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.3.1] - 2026-12-22
+### Added
+- Added `SparkleBurst` particle animations on cheers, boundaries (`4`/`6`), wickets (`W`), and poll/MVP votes.
+- Added shimmer brand badge, stadium ambient glow in `ScoreboardHeader`, and above-the-fold team cheer tug-of-war bar.
+
 ## [0.3.0] - 2026-12-22
 ### Improved (UI/UX Upgrade)
 - Added team-colored broadcast header accents, `FOUR!` / `SIX!` / `WICKET!` callout pills, and compact above-the-fold layout for Reddit's `512px` post viewport.

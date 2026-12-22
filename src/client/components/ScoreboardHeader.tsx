@@ -39,15 +39,22 @@ export function ScoreboardHeader({
     <header
       className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-3.5 shadow-xl"
       style={{
-        boxShadow: `inset 0 2px 0 0 ${batting.color}`,
+        boxShadow: `inset 0 2px 0 0 ${batting.color}, 0 10px 30px -12px ${batting.color}40`,
       }}
     >
+      {/* Stadium Lights Subtle Ambient Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-12 -right-10 h-32 w-32 rounded-full blur-2xl opacity-25"
+        style={{ backgroundColor: batting.color }}
+      />
+
       {/* Top Meta Bar */}
-      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="relative flex items-center justify-between gap-2 text-[11px] text-slate-400">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-400 border border-emerald-500/25 shrink-0">
-            <Zap className="h-3 w-3" />
-            CreasePulse
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-bold border border-emerald-500/30 shrink-0">
+            <Zap className="h-3 w-3 text-amber-300" />
+            <span className="cp-shimmer-text font-extrabold">CreasePulse</span>
           </span>
           <span className="truncate text-slate-400">
             {config.series} • {config.format}
