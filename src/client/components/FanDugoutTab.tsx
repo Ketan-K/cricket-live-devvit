@@ -1,4 +1,5 @@
 import { Flame, Trophy, Sparkles } from 'lucide-react';
+import { getTeamFlag } from '../../shared/formats';
 import type { CheerStats, GoldSku, MatchConfig, OverSummary } from '../../shared/types';
 
 interface FanDugoutTabProps {
@@ -65,7 +66,7 @@ export function FanDugoutTab({
               backgroundColor: `${config.teamA.color}26`,
             }}
           >
-            Cheer {config.teamA.code} ({cheers.teamA})
+            {getTeamFlag(config.teamA.code)} Cheer {config.teamA.code} ({cheers.teamA})
           </button>
           <button
             type="button"
@@ -76,7 +77,7 @@ export function FanDugoutTab({
               backgroundColor: `${config.teamB.color}26`,
             }}
           >
-            Cheer {config.teamB.code} ({cheers.teamB})
+            {getTeamFlag(config.teamB.code)} Cheer {config.teamB.code} ({cheers.teamB})
           </button>
         </div>
       </section>

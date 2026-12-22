@@ -1,4 +1,5 @@
-import { Radio, Shield, Zap } from 'lucide-react';
+import { Radio, Shield } from 'lucide-react';
+import { getTeamFlag } from '../../shared/formats';
 import type { MatchConfig, MatchState } from '../../shared/types';
 
 interface ScoreboardHeaderProps {
@@ -32,6 +33,8 @@ export function ScoreboardHeader({
 }: ScoreboardHeaderProps) {
   const batting = state.battingTeam === 'A' ? config.teamA : config.teamB;
   const bowling = state.battingTeam === 'A' ? config.teamB : config.teamA;
+  const battingFlag = getTeamFlag(batting.code || batting.name);
+  const bowlingFlag = getTeamFlag(bowling.code || bowling.name);
   const lastBall = state.recentBalls[state.recentBalls.length - 1];
   const callout = lastBall ? EVENT_CALLOUT[lastBall] : undefined;
 
@@ -53,7 +56,7 @@ export function ScoreboardHeader({
       <div className="relative flex items-center justify-between gap-2 text-[11px] text-slate-400">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-bold border border-emerald-500/30 shrink-0">
-            <Zap className="h-3 w-3 text-amber-300" />
+            <span aria-hidden="true">🏏</span>
             <span className="cp-shimmer-text font-extrabold">CreasePulse</span>
           </span>
           <span className="truncate text-slate-400">
@@ -93,16 +96,15 @@ export function ScoreboardHeader({
       {/* Main Score & Callout */}
       <div className="mt-2.5 flex items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: batting.color }}
-            />
+          <div className="flex items-center gap-1.5">
+            <span className="text-base leading-none" aria-hidden="true">
+              {battingFlag}
+            </span>
             <span className="text-base font-extrabold tracking-tight text-white">
               {batting.code}
             </span>
             <span className="text-[11px] text-slate-400">
-              vs {bowling.code} • Inn {state.innings}
+              vs {bowlingFlag} {bowling.code} • Inn {state.innings}
             </span>
             {callout && (
               <span

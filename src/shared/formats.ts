@@ -81,3 +81,63 @@ export function computeRequiredRunRate(
 export function toRealtimeChannel(matchId: string): string {
   return `match_${matchId.replace(/[^a-zA-Z0-9_]/g, '_')}`;
 }
+
+const TEAM_FLAG_MAP: Record<string, string> = {
+  // International Cricket Teams
+  IND: '🇮🇳',
+  INDIA: '🇮🇳',
+  SL: '🇱🇰',
+  'SRI LANKA': '🇱🇰',
+  AUS: '🇦🇺',
+  AUSTRALIA: '🇦🇺',
+  ENG: '🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+  ENGLAND: '🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+  PAK: '🇵🇰',
+  PAKISTAN: '🇵🇰',
+  NZ: '🇳🇿',
+  'NEW ZEALAND': '🇳🇿',
+  SA: '🇿🇦',
+  RSA: '🇿🇦',
+  'SOUTH AFRICA': '🇿🇦',
+  WI: '🌴',
+  'WEST INDIES': '🌴',
+  BAN: '🇧🇩',
+  BANGLADESH: '🇧🇩',
+  AFG: '🇦🇫',
+  AFGHANISTAN: '🇦🇫',
+  IRE: '🇮🇪',
+  IRELAND: '🇮🇪',
+  ZIM: '🇿🇼',
+  ZIMBABWE: '🇿🇼',
+  SCO: '🏴󠁧󠁢󠁳󠁣󠁴󠁿',
+  SCOTLAND: '🏴󠁧󠁢󠁳󠁣󠁴󠁿',
+  NED: '🇳🇱',
+  NETHERLANDS: '🇳🇱',
+  USA: '🇺🇸',
+  NEP: '🇳🇵',
+  NEPAL: '🇳🇵',
+  UAE: '🇦🇪',
+  NAM: '🇳🇦',
+  OMA: '🇴🇲',
+  CAN: '🇨🇦',
+  // Franchise / T20 League Emblems
+  CSK: '🦁',
+  MI: '🔵',
+  RCB: '🔴',
+  KKR: '🟣',
+  SRH: '🧡',
+  RR: '🩷',
+  DC: '🔷',
+  PBKS: '🛡️',
+  GT: '⚡',
+  LSG: '🦅',
+};
+
+/**
+ * Resolves a country flag or franchise emblem for any cricket team code/name.
+ * Falls back to 🏏 for custom or unlisted teams.
+ */
+export function getTeamFlag(codeOrName: string): string {
+  const key = codeOrName.trim().toUpperCase();
+  return TEAM_FLAG_MAP[key] ?? '🏏';
+}

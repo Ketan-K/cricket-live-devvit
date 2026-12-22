@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { connectRealtime, disconnectRealtime } from '@devvit/web/client';
 import type { JsonValue } from '@devvit/web/shared';
-import { Flame, Sparkles } from 'lucide-react';
-import { toRealtimeChannel } from '../shared/formats';
+import { Sparkles } from 'lucide-react';
+import { getTeamFlag, toRealtimeChannel } from '../shared/formats';
 import type {
   MatchSnapshot,
   MatchState,
@@ -337,8 +337,10 @@ export default function App() {
               backgroundColor: `${snapshot.config.teamA.color}28`,
             }}
           >
-            <Flame className="h-3.5 w-3.5 text-orange-400" />
-            {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
+            <span aria-hidden="true">{getTeamFlag(snapshot.config.teamA.code)}</span>
+            <span>
+              {snapshot.config.teamA.code} ({snapshot.cheers.teamA})
+            </span>
           </button>
           <button
             type="button"
@@ -349,8 +351,10 @@ export default function App() {
               backgroundColor: `${snapshot.config.teamB.color}28`,
             }}
           >
-            <Flame className="h-3.5 w-3.5 text-orange-400" />
-            {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
+            <span aria-hidden="true">{getTeamFlag(snapshot.config.teamB.code)}</span>
+            <span>
+              {snapshot.config.teamB.code} ({snapshot.cheers.teamB})
+            </span>
           </button>
         </div>
 

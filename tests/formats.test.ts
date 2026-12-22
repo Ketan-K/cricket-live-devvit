@@ -3,6 +3,7 @@ import {
   MATCH_FORMATS,
   computeRequiredRunRate,
   computeRunRate,
+  getTeamFlag,
   oversToDecimal,
   toRealtimeChannel,
 } from '../src/shared/formats';
@@ -39,5 +40,13 @@ describe('cricket format math', () => {
   it('sanitizes matchId into valid Devvit Realtime channel names', () => {
     expect(toRealtimeChannel('2026-12-22-ind-vs-sl-t20')).toBe('match_2026_12_22_ind_vs_sl_t20');
     expect(toRealtimeChannel('ipl:2027-rcb_vs_mi')).toBe('match_ipl_2027_rcb_vs_mi');
+  });
+
+  it('resolves country flags, franchise emblems, and cricket fallback', () => {
+    expect(getTeamFlag('IND')).toBe('🇮🇳');
+    expect(getTeamFlag('sl')).toBe('🇱🇰');
+    expect(getTeamFlag('Australia')).toBe('🇦🇺');
+    expect(getTeamFlag('CSK')).toBe('🦁');
+    expect(getTeamFlag('CUSTOM_XI')).toBe('🏏');
   });
 });

@@ -2,6 +2,11 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.4.1] - 2026-12-22
+### Added
+- Added universal `getTeamFlag(codeOrName)` resolver in `src/shared/formats.ts` supporting international cricket flags (`🇮🇳`, `🇱🇰`, `🇦🇺`, etc.), franchise emblems, and `🏏` fallback.
+- Integrated country flags & `🏏` cricket icons into `ScoreboardHeader`, the 1-tap Cheer Bar, and `FanDugoutTab`.
+
 ## [0.4.0] - 2026-12-22
 ### Added
 - Added 5 real-time 1-tap **Stadium Reactions** (`🔥 Fire`, `🚀 Sixer`, `🎯 Wicket`, `👏 Clap`, `😱 Clutch`) with `match:{matchId}:reactions` Redis counters, `POST /api/match/dugout/react`, `REACTION_BURST` Realtime broadcast, and custom `SparkleBurst` particle animations.
