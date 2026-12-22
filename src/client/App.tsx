@@ -710,6 +710,7 @@ export default function App() {
       {activeTab === 'squads' && (
         <FanDugoutTab
           config={snapshot.config}
+          state={snapshot.state}
           mvpCounts={snapshot.mvpCounts}
           userMvpVote={snapshot.userMvpVote}
           paymentsEnabled={snapshot.monetization.paymentsEnabled}

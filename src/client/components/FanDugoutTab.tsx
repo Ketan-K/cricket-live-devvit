@@ -1,10 +1,24 @@
 import { Trophy } from 'lucide-react';
-import { formatCompactCount, getTeamFlag } from '../../shared/formats';
-import type { GoldSku, MatchConfig, OverSummary } from '../../shared/types';
+import {
+  computePlayerRating,
+  formatCompactCount,
+  getTeamFlag,
+  type PlayerRating,
+} from '../../shared/formats';
+import type {
+  BatterScore,
+  BowlerScore,
+  GoldSku,
+  MatchConfig,
+  MatchFormat,
+  MatchState,
+} from '../../shared/types';
+import { CricketBallIcon, CricketBatIcon } from './CricketIcons';
+import { RatingBadge } from './RatingBadge';
 
 interface FanDugoutTabProps {
   config: MatchConfig;
-  momentum: OverSummary[];
+  state: MatchState;
   mvpCounts: Record<string, number>;
   userMvpVote?: string;
   paymentsEnabled: boolean;
@@ -12,14 +26,75 @@ interface FanDugoutTabProps {
   onVoteMvp: (playerName: string) => Promise<void>;
 }
 
+function namesMatch(a: string, b: string): boolean {
+  const na = a.trim().toLowerCase();
+  const nb = b.trim().toLowerCase();
+  if (!na || !nb) return false;
+  return na === nb || na.endsWith(` ${nb}`) || nb.endsWith(` ${na}`);
+}
+
+function getPlayerPerformance(
+  playerName: string,
+  state: MatchState,
+  format: MatchFormat
+): { bat?: string; bowl?: string; rating: PlayerRating | null; sortScore: number } {
+  let batter: BatterScore | undefined;
+  let bowler: BowlerScore | undefined;
+
+  for (const card of state.scorecards ?? []) {
+    if (!batter) {
+      batter = card.batters.find((b) => namesMatch(b.name, playerName));
+    }
+    if (!bowler) {
+      bowler = card.bowlers.find((bw) => namesMatch(bw.name, playerName));
+    }
+  }
+
+  if (!batter && state.strikerStats && namesMatch(state.strikerStats.name, playerName)) {
+    batter = { ...state.strikerStats, onStrike: true };
+  }
+  if (!batter && state.nonStrikerStats && namesMatch(state.nonStrikerStats.name, playerName)) {
+    batter = state.nonStrikerStats;
+  }
+  if (!bowler && state.bowlerStats && namesMatch(state.bowlerStats.name, playerName)) {
+    bowler = state.bowlerStats;
+  }
+
+  const bat =
+    batter && (batter.runs > 0 || batter.balls > 0 || batter.dismissal)
+      ? `${batter.runs}${batter.onStrike || !batter.dismissal ? '*' : ''}(${batter.balls})`
+      : undefined;
+
+  const hasBowled = Boolean(
+    bowler &&
+      (bowler.wickets > 0 ||
+        bowler.runs > 0 ||
+        (bowler.overs && bowler.overs !== '0' && bowler.overs !== '0.0'))
+  );
+
+  const bowl = hasBowled && bowler
+    ? `${bowler.wickets}/${bowler.runs} (${bowler.overs})`
+    : undefined;
+
+  const rating = computePlayerRating(batter, bowler, format);
+
+  return {
+    bat,
+    bowl,
+    rating,
+    sortScore: rating?.score ?? 0,
+  };
+}
+
 export function FanDugoutTab({
   config,
+  state,
   mvpCounts,
   userMvpVote,
   paymentsEnabled,
   skus,
   onVoteMvp,
-}: Omit<FanDugoutTabProps, 'momentum'>) {
+}: FanDugoutTabProps) {
   const teamGroups = [
     { team: config.teamA, players: config.squadA },
     { team: config.teamB, players: config.squadB },
@@ -52,17 +127,23 @@ export function FanDugoutTab({
                     <span>{team.name}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {players.map((player) => {
-                      const votes = mvpCounts[player] ?? 0;
-                      const pct = totalMvpVotes > 0 ? Math.round((votes / totalMvpVotes) * 100) : 0;
-                      const selected = userMvpVote === player;
-                      return (
+                    {[...players]
+                      .map((player) => ({
+                        player,
+                        perf: getPlayerPerformance(player, state, config.format),
+                        votes: mvpCounts[player] ?? 0,
+                      }))
+                      .sort((a, b) => b.perf.sortScore - a.perf.sortScore || b.votes - a.votes)
+                      .map(({ player, perf, votes }) => {
+                        const pct = totalMvpVotes > 0 ? Math.round((votes / totalMvpVotes) * 100) : 0;
+                        const selected = userMvpVote === player;
+                        return (
                         <button
                           key={player}
                           type="button"
                           aria-pressed={selected}
                           onClick={() => void onVoteMvp(player)}
-                          className={`relative flex min-h-[38px] items-center justify-between overflow-hidden rounded-lg border px-2.5 py-1.5 text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] cursor-pointer ${
+                          className={`relative flex min-h-[42px] items-center justify-between overflow-hidden rounded-lg border px-2.5 py-1.5 text-left text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] cursor-pointer ${
                             selected
                               ? 'border-[#FF4500] bg-[#FF4500]/10 text-[#F2F4F5] font-semibold'
                               : 'border-white/10 bg-[#0B1416] text-[#D7DADC] hover:border-white/25'
@@ -74,7 +155,28 @@ export function FanDugoutTab({
                             }`}
                             style={{ width: `${pct}%` }}
                           />
-                          <span className="relative truncate">{player}</span>
+                          <div className="relative min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{player}</span>
+                              {perf.rating && <RatingBadge rating={perf.rating} />}
+                            </div>
+                            {(perf.bat || perf.bowl) && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-normal text-[#8BA2AD] tabular-nums">
+                                {perf.bat && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <CricketBatIcon className="h-2.5 w-2.5 text-[#FF875C]" />
+                                    {perf.bat}
+                                  </span>
+                                )}
+                                {perf.bowl && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <CricketBallIcon className="h-2.5 w-2.5 text-[#9BB4FF]" />
+                                    {perf.bowl}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
                           <span
                             key={votes}
                             className="animate-cp-count relative ml-2 shrink-0 tabular-nums text-[11px] text-[#8BA2AD]"

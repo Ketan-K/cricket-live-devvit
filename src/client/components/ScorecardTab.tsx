@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { computePlayerRating } from '../../shared/formats';
 import type { MatchConfig, MatchState } from '../../shared/types';
+import { RatingBadge } from './RatingBadge';
 import { WicketCards } from './WicketCards';
 
 interface ScorecardTabProps {
@@ -84,12 +86,16 @@ export function ScorecardTab({ config, state }: ScorecardTabProps) {
                   const sr =
                     b.strikeRate ??
                     (b.balls > 0 ? ((b.runs / b.balls) * 100).toFixed(1) : '0.0');
+                  const rating = computePlayerRating(b, undefined, config.format);
                   return (
                     <tr key={b.name}>
                       <td className="py-1.5 pr-2">
-                        <div className="font-medium text-[#F2F4F5]">
-                          {b.name}
-                          {b.onStrike ? '*' : ''}
+                        <div className="flex items-center gap-1.5 font-medium text-[#F2F4F5]">
+                          <span>
+                            {b.name}
+                            {b.onStrike ? '*' : ''}
+                          </span>
+                          {rating && <RatingBadge rating={rating} />}
                         </div>
                         <div className="text-[11px] text-[#8BA2AD]">
                           {b.dismissal ?? 'not out'}
@@ -147,26 +153,34 @@ export function ScorecardTab({ config, state }: ScorecardTabProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {activeCard.bowlers.map((bw) => (
-                    <tr key={bw.name}>
-                      <td className="py-1.5 pr-2 font-medium text-[#F2F4F5]">{bw.name}</td>
-                      <td className="py-1.5 px-1.5 text-right text-[#D7DADC] tabular-nums">
-                        {bw.overs}
-                      </td>
-                      <td className="py-1.5 px-1.5 text-right text-[#8BA2AD] tabular-nums">
-                        {bw.maidens ?? 0}
-                      </td>
-                      <td className="py-1.5 px-1.5 text-right text-[#D7DADC] tabular-nums">
-                        {bw.runs}
-                      </td>
-                      <td className="py-1.5 px-1.5 text-right font-bold text-[#FF875C] tabular-nums">
-                        {bw.wickets}
-                      </td>
-                      <td className="py-1.5 pl-1.5 text-right text-[#8BA2AD] tabular-nums">
-                        {bw.economy ?? '-'}
-                      </td>
-                    </tr>
-                  ))}
+                  {activeCard.bowlers.map((bw) => {
+                    const rating = computePlayerRating(undefined, bw, config.format);
+                    return (
+                      <tr key={bw.name}>
+                        <td className="py-1.5 pr-2 font-medium text-[#F2F4F5]">
+                          <div className="flex items-center gap-1.5">
+                            <span>{bw.name}</span>
+                            {rating && <RatingBadge rating={rating} />}
+                          </div>
+                        </td>
+                        <td className="py-1.5 px-1.5 text-right text-[#D7DADC] tabular-nums">
+                          {bw.overs}
+                        </td>
+                        <td className="py-1.5 px-1.5 text-right text-[#8BA2AD] tabular-nums">
+                          {bw.maidens ?? 0}
+                        </td>
+                        <td className="py-1.5 px-1.5 text-right text-[#D7DADC] tabular-nums">
+                          {bw.runs}
+                        </td>
+                        <td className="py-1.5 px-1.5 text-right font-bold text-[#FF875C] tabular-nums">
+                          {bw.wickets}
+                        </td>
+                        <td className="py-1.5 pl-1.5 text-right text-[#8BA2AD] tabular-nums">
+                          {bw.economy ?? '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

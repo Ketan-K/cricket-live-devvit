@@ -141,11 +141,11 @@ function parseCrexHtml(html: string) {
   }
 
   // Parse batter stats from title: "(Kamindu Mendis 15(10), Lahiru Udara 21(11))"
+  // and match against sv3.p[0] (true striker) / sv3.p[1] (true non-striker)
   let striker = strikerName;
   let nonStriker = nonStrikerName;
-  const batterMatches = [...title.matchAll(/([A-Za-z][A-Za-z .'-]+?)\s+(\d+)\((\d+)\)/g)];
-  const toBatterStats = (m: RegExpMatchArray | undefined, onStrike: boolean) => {
-    if (!m) return undefined;
+  const batterMatches = [...title.matchAll(/([A-Za-z][A-Za-z .'-]+?)\*?\s+(\d+)\*?\((\d+)\)/g)];
+  const parsedBatters = batterMatches.map((m) => {
     const r = Number.parseInt(m[2] ?? '0', 10);
     const b = Number.parseInt(m[3] ?? '0', 10);
     return {
@@ -153,11 +153,55 @@ function parseCrexHtml(html: string) {
       runs: r,
       balls: b,
       strikeRate: b > 0 ? ((r / b) * 100).toFixed(1) : '0.0',
-      onStrike,
+      hasStar: m[0].includes('*'),
     };
+  });
+
+  const matchName = (a: string, b: string): boolean => {
+    const na = a.trim().toLowerCase();
+    const nb = b.trim().toLowerCase();
+    if (!na || !nb) return false;
+    return na === nb || na.endsWith(` ${nb}`) || nb.endsWith(` ${na}`);
   };
-  const strikerStats = toBatterStats(batterMatches[0], true);
-  const nonStrikerStats = toBatterStats(batterMatches[1], false);
+
+  let matchedStriker =
+    pairKeys[0] && strikerName !== 'Batter 1'
+      ? parsedBatters.find((b) => matchName(b.name, strikerName))
+      : undefined;
+  let matchedNonStriker =
+    pairKeys[1] && nonStrikerName !== 'Batter 2'
+      ? parsedBatters.find((b) => matchName(b.name, nonStrikerName) && b !== matchedStriker)
+      : undefined;
+
+  if (!matchedStriker && !matchedNonStriker && parsedBatters.length > 0) {
+    const starred = parsedBatters.find((b) => b.hasStar);
+    matchedStriker = starred ?? parsedBatters[0];
+    matchedNonStriker = parsedBatters.find((b) => b !== matchedStriker);
+  } else if (matchedStriker && !matchedNonStriker) {
+    matchedNonStriker = parsedBatters.find((b) => b !== matchedStriker);
+  } else if (!matchedStriker && matchedNonStriker) {
+    matchedStriker = parsedBatters.find((b) => b !== matchedNonStriker);
+  }
+
+  const strikerStats = matchedStriker
+    ? {
+        name: matchedStriker.name,
+        runs: matchedStriker.runs,
+        balls: matchedStriker.balls,
+        strikeRate: matchedStriker.strikeRate,
+        onStrike: true,
+      }
+    : undefined;
+  const nonStrikerStats = matchedNonStriker
+    ? {
+        name: matchedNonStriker.name,
+        runs: matchedNonStriker.runs,
+        balls: matchedNonStriker.balls,
+        strikeRate: matchedNonStriker.strikeRate,
+        onStrike: false,
+      }
+    : undefined;
+
   if (strikerStats) striker = `${strikerStats.name} ${strikerStats.runs}*(${strikerStats.balls})`;
   if (nonStrikerStats) {
     nonStriker = `${nonStrikerStats.name} ${nonStrikerStats.runs}(${nonStrikerStats.balls})`;

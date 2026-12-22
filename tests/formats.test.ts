@@ -3,6 +3,7 @@ import {
   MATCH_FORMATS,
   computeChaseEquation,
   computeMatchTension,
+  computePlayerRating,
   computeRequiredRunRate,
   computeRunRate,
   computeWinProbability,
@@ -163,5 +164,38 @@ describe('cricket format math', () => {
     expect(feedOverride).toEqual({ teamA: 62, teamB: 38, source: 'FEED' });
 
     expect(computeWinProbability(chaseAhead, 'TEST')).toBeNull();
+  });
+
+  it('computes word-based player ratings from batting and bowling figures', () => {
+    expect(computePlayerRating(undefined, undefined, 'T20')).toBeNull();
+
+    const elite = computePlayerRating(
+      { name: 'SKY', runs: 54, balls: 24, fours: 5, sixes: 4, onStrike: true },
+      undefined,
+      'T20'
+    );
+    expect(elite?.label).toBe('On Fire');
+    expect(elite?.tier).toBe('ELITE');
+
+    const strongBowler = computePlayerRating(
+      undefined,
+      { name: 'Bumrah', overs: '4.0', maidens: 1, runs: 16, wickets: 3 },
+      'T20'
+    );
+    expect(strongBowler?.label).toBe('On Fire');
+
+    const quietBatter = computePlayerRating(
+      { name: 'Opener', runs: 4, balls: 10, dismissal: 'b Starc' },
+      undefined,
+      'T20'
+    );
+    expect(quietBatter?.label).toBe('Quiet');
+
+    const dullBowler = computePlayerRating(
+      undefined,
+      { name: 'Spinner', overs: '4.0', runs: 48, wickets: 0 },
+      'T20'
+    );
+    expect(dullBowler?.label).toBe('Dull');
   });
 });

@@ -1,4 +1,11 @@
-import type { LiveTickerState, MatchFormat, MatchState, WinProbability } from './types';
+import type {
+  BatterScore,
+  BowlerScore,
+  LiveTickerState,
+  MatchFormat,
+  MatchState,
+  WinProbability,
+} from './types';
 
 export interface FormatRules {
   readonly label: string;
@@ -357,4 +364,86 @@ export function computeWinProbability(
     teamB: 100 - teamA,
     source: 'MODEL',
   };
+}
+
+export type PlayerRatingTier = 'ELITE' | 'STRONG' | 'SOLID' | 'QUIET' | 'DULL';
+
+export interface PlayerRating {
+  label: 'On Fire' | 'Standout' | 'Solid' | 'Quiet' | 'Dull';
+  tier: PlayerRatingTier;
+  score: number;
+}
+
+/**
+ * Computes a format-aware word rating ("On Fire", "Standout", "Solid", "Quiet", "Dull")
+ * from a player's batting and bowling figures, plus an internal score for sorting.
+ * Returns null if the player has not batted or bowled yet.
+ */
+export function computePlayerRating(
+  batter: BatterScore | undefined,
+  bowler: BowlerScore | undefined,
+  format: MatchFormat
+): PlayerRating | null {
+  const hasBatted = Boolean(batter && (batter.runs > 0 || batter.balls > 0 || batter.dismissal));
+  const bowledBalls = bowler?.overs ? oversToBalls(bowler.overs) : 0;
+  const hasBowled = Boolean(
+    bowler && (bowledBalls > 0 || bowler.wickets > 0 || bowler.runs > 0)
+  );
+
+  if (!hasBatted && !hasBowled) return null;
+
+  let score = 5.0;
+
+  if (hasBatted && batter) {
+    score += Math.min(4.0, batter.runs * 0.06);
+    if (batter.balls >= 6) {
+      const sr = (batter.runs / batter.balls) * 100;
+      if (format === 'T20') {
+        score += Math.max(-0.8, Math.min(1.5, (sr - 130) / 50));
+      } else if (format === 'ODI') {
+        score += Math.max(-0.8, Math.min(1.5, (sr - 90) / 40));
+      } else if (sr >= 70) {
+        score += 0.3;
+      }
+    }
+    score += (batter.fours ?? 0) * 0.05 + (batter.sixes ?? 0) * 0.12;
+    if ((batter.onStrike || !batter.dismissal) && batter.runs >= 20) {
+      score += 0.4;
+    }
+  }
+
+  if (hasBowled && bowler) {
+    score += bowler.wickets * 1.35 + (bowler.maidens ?? 0) * 0.4;
+    if (bowledBalls >= 6) {
+      const econ = (bowler.runs / bowledBalls) * 6;
+      if (format === 'T20') {
+        score += Math.max(-1.2, Math.min(1.5, (8.0 - econ) * 0.35));
+      } else if (format === 'ODI') {
+        score += Math.max(-1.2, Math.min(1.5, (5.5 - econ) * 0.45));
+      } else {
+        score += Math.max(-0.8, Math.min(1.2, (3.2 - econ) * 0.4));
+      }
+    }
+  }
+
+  // All-rounder synergy bonus
+  if (hasBatted && batter && batter.runs >= 15 && hasBowled && bowler && bowler.wickets >= 1) {
+    score += 0.5;
+  }
+
+  const clamped = Math.max(1.0, Math.min(10.0, score));
+
+  if (clamped >= 8.5) {
+    return { label: 'On Fire', tier: 'ELITE', score: clamped };
+  }
+  if (clamped >= 7.0) {
+    return { label: 'Standout', tier: 'STRONG', score: clamped };
+  }
+  if (clamped >= 5.5) {
+    return { label: 'Solid', tier: 'SOLID', score: clamped };
+  }
+  if (clamped >= 4.4) {
+    return { label: 'Quiet', tier: 'QUIET', score: clamped };
+  }
+  return { label: 'Dull', tier: 'DULL', score: clamped };
 }
