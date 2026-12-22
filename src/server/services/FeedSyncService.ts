@@ -4,32 +4,60 @@ import { ExternalApiAdapter } from '../adapters/ExternalApiAdapter';
 import { MatchService } from './MatchService';
 
 const DEFAULT_CRICAPI_BASE = 'https://api.cricapi.com/v1';
+const REDIS_API_KEY = 'config:cricket_api_key';
+const REDIS_API_BASE = 'config:cricket_api_base_url';
 
 export class FeedSyncService {
-  private static async getAdapter(): Promise<ExternalApiAdapter> {
-    const [apiKey, baseUrl] = await Promise.all([
-      settings.get<string>('cricketApiKey'),
-      settings.get<string>('cricketApiBaseUrl'),
+  static async saveApiCredentials(apiKey?: string, baseUrl?: string): Promise<void> {
+    if (apiKey !== undefined && apiKey.trim()) {
+      await redis.set(REDIS_API_KEY, apiKey.trim());
+    }
+    if (baseUrl !== undefined && baseUrl.trim()) {
+      await redis.set(REDIS_API_BASE, baseUrl.trim());
+    }
+  }
+
+  private static async getAdapter(): Promise<{ adapter: ExternalApiAdapter; hasKey: boolean }> {
+    const [redisKey, redisBase, settingKey, settingBase] = await Promise.all([
+      redis.get(REDIS_API_KEY),
+      redis.get(REDIS_API_BASE),
+      settings.get<string>('cricketApiKey').catch(() => undefined),
+      settings.get<string>('cricketApiBaseUrl').catch(() => undefined),
     ]);
-    return new ExternalApiAdapter(baseUrl || DEFAULT_CRICAPI_BASE, apiKey);
+    const apiKey = redisKey || settingKey;
+    const baseUrl = redisBase || settingBase || DEFAULT_CRICAPI_BASE;
+    return {
+      adapter: new ExternalApiAdapter(baseUrl, apiKey),
+      hasKey: Boolean(apiKey),
+    };
   }
 
   /**
    * Syncs a single match from its configured external cricket feed
    * and broadcasts `SCORE_UPDATE` if new data is returned.
    */
-  static async syncMatch(matchId: string): Promise<MatchState | null> {
+  static async syncMatch(matchId: string): Promise<{ state: MatchState | null; error?: string }> {
     const config = await MatchService.getConfig(matchId);
     if (config.feedMode !== 'EXTERNAL_API' || !config.externalMatchId) {
-      return null;
+      return { state: null, error: 'Set Feed Mode to Auto API and provide External Match ID.' };
     }
 
-    const adapter = await this.getAdapter();
-    const patch = await adapter.fetchLatestState(config);
-    if (!patch) return null;
+    const { adapter, hasKey } = await this.getAdapter();
+    if (!hasKey) {
+      return { state: null, error: 'API Key missing — paste your CricAPI key above and save.' };
+    }
 
-    const { state } = await MatchService.updateScore(matchId, patch);
-    return state;
+    try {
+      const patch = await adapter.fetchLatestState(config);
+      if (!patch) {
+        return { state: null, error: 'No score data returned from external API.' };
+      }
+      const { state } = await MatchService.updateScore(matchId, patch);
+      return { state };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'External API sync failed';
+      return { state: null, error: msg };
+    }
   }
 
   /**
@@ -47,7 +75,7 @@ export class FeedSyncService {
       const state = await MatchService.getState(config.matchId);
       if (state.status === 'COMPLETED') continue;
 
-      const updated = await this.syncMatch(config.matchId);
+      const { state: updated } = await this.syncMatch(config.matchId);
       if (updated) syncedCount += 1;
     }
 

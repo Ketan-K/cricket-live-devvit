@@ -143,18 +143,26 @@ export class ExternalApiAdapter implements FeedAdapter {
         method: 'GET',
         headers: !isCricApi && this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} from ${isCricApi ? 'CricAPI' : 'External API'}`);
+      }
 
       const raw = (await res.json()) as Record<string, unknown>;
+      if (raw.status === 'failure' && typeof raw.reason === 'string') {
+        throw new Error(`CricAPI: ${raw.reason}`);
+      }
+
       const normalized = parseExternalCricketPayload(raw, config);
-      if (!normalized) return null;
+      if (!normalized) {
+        throw new Error('Unrecognized cricket payload format');
+      }
 
       await redis.set(cacheKey, JSON.stringify(normalized), {
         expiration: new Date(Date.now() + CACHE_TTL_SECONDS * 1000),
       });
       return normalized;
-    } catch {
-      return null;
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'External fetch failed');
     }
   }
 }

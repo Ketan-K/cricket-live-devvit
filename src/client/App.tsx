@@ -321,15 +321,20 @@ export default function App() {
   async function handleUpdateFeed(
     feedMode: FeedMode,
     externalMatchId: string,
+    apiKey: string,
     syncNow: boolean
-  ) {
+  ): Promise<string | undefined> {
     const res = await fetch('/api/mod/feed', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ feedMode, externalMatchId, syncNow }),
+      body: JSON.stringify({ feedMode, externalMatchId, apiKey, syncNow }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { config: MatchConfig; syncedState: MatchState | null };
+      const data = (await res.json()) as {
+        config: MatchConfig;
+        syncedState: MatchState | null;
+        syncError?: string;
+      };
       setSnapshot((prev) =>
         prev
           ? {
@@ -339,8 +344,13 @@ export default function App() {
             }
           : prev
       );
+      if (data.syncError) {
+        return data.syncError;
+      }
       showToast(data.syncedState ? 'Live feed synced!' : 'Feed config saved!');
+      return undefined;
     }
+    return 'Failed to update feed config.';
   }
 
   if (error) {

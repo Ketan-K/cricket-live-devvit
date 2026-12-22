@@ -162,17 +162,23 @@ app.post('/api/mod/feed', async (c) => {
     const body = (await c.req.json()) as {
       feedMode?: 'MOD_CONTROL' | 'EXTERNAL_API';
       externalMatchId?: string;
+      apiKey?: string;
       syncNow?: boolean;
     };
     const matchId = await MatchService.resolveMatchId(context.postId);
     const mode = body.feedMode === 'EXTERNAL_API' ? 'EXTERNAL_API' : 'MOD_CONTROL';
+
+    await FeedSyncService.saveApiCredentials(body.apiKey);
     const config = await MatchService.updateFeedConfig(matchId, mode, body.externalMatchId);
 
     let syncedState: MatchState | null = null;
+    let syncError: string | undefined;
     if (body.syncNow && mode === 'EXTERNAL_API') {
-      syncedState = await FeedSyncService.syncMatch(matchId);
+      const result = await FeedSyncService.syncMatch(matchId);
+      syncedState = result.state;
+      syncError = result.error;
     }
-    return c.json({ ok: true, config, syncedState });
+    return c.json({ ok: true, config, syncedState, syncError });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : 'Failed to update feed config' }, 400);
   }
