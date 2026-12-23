@@ -2,6 +2,22 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.10.0] - 2026-12-23
+### Added & Changed (Completed Match UX, Standout Performers & Cron Active Index)
+- **Completed Match UX:** Added `computeMatchResultSummary` and `getStandoutPlayers` in `src/shared/formats.ts` and new `StandoutPlayersCard.tsx` (`POTM` badge + `RatingBadge` for top performers). `App.tsx` now defaults completed matches to the `scorecard` tab and shows `StandoutPlayersCard` inline/expanded instead of live cheer/win-probability bars; `ScoreboardHeader.tsx` and `LiveTab.tsx` refine completed-match display.
+- **Auto-Complete Chase:** Updated `MatchService.applyScorePatch` to automatically mark `LIVE` 2nd-innings chases as `COMPLETED` once `runs >= target`, populating `resultText` from `computeMatchResultSummary` when missing.
+- **Centralized Commentary Badges:** Widened `CommentaryEntry.event` to `string` (`src/shared/types.ts`) and added ball-by-ball outcome lookup (`over.ball -> label`) in `vercel-api/api/matches/[id].ts` so commentary entries show normalized delivery badges.
+- **Momentum Sync & Broadcast:** Added optional `momentum?: OverSummary[]` to `MatchState` and `SCORE_UPDATE` Realtime payloads; updated `ExternalApiAdapter.ts`, `MatchService.ts`, and `App.tsx` to merge and broadcast per-innings momentum updates from external feeds.
+- **Cron Active-Index Backfill Guard:** Added `events:active:backfilled` Redis sentinel in `FeedSyncService.ts` so the legacy `events:index` backfill runs only once and skips `COMPLETED` matches.
+- **Tests:** Expanded `tests/formats.test.ts` with tests for result summaries and standout player ranking.
+
+## [0.9.1] - 2026-12-22
+### Added & Fixed (MVP Stats, Word Ratings & Striker Matching)
+- **Player Word Ratings:** Added `PlayerRating`, `PlayerRatingTier`, and format-aware `computePlayerRating` in `src/shared/formats.ts` (`On Fire`, `Standout`, `Solid`, `Quiet`, `Dull`) plus `RatingBadge.tsx`.
+- **MVP & Scorecard Integration:** Added batting/bowling stat lines and word ratings to `FanDugoutTab.tsx` and `ScorecardTab.tsx`.
+- **Striker Matching Fix:** Updated `vercel-api/api/matches/[id].ts` (`parseCrexHtml`) to match parsed batters against `sv3.p[0]` (striker) and `sv3.p[1]` (non-striker) with starred fallback, preventing swapped striker/non-striker display.
+- **Tests:** Added unit tests for `computePlayerRating` in `tests/formats.test.ts`.
+
 ## [0.9.0] - 2026-12-22
 ### Changed (Match Score Architecture Overhaul)
 - **Split Redis & Realtime State:** Separated `match:{matchId}:ticker` (`LiveTickerState`) from `match:{matchId}:scorecards`, `match:{matchId}:commentary`, and per-innings `match:{matchId}:momentum`. `SCORE_UPDATE` Realtime events now broadcast compact ticker + delta payloads instead of full scorecards and 40-item commentary arrays; added `GET /api/match/scorecards` for out-of-band scorecard refreshes.

@@ -35,19 +35,24 @@ cricket-live-devvit/
 │   ├── RUNBOOK.md             # Reddit setup, playtest, and live match-day ops
 │   └── CHANGELOG.md           # Versioned history of all changes
 ├── tests/
-│   └── formats.test.ts        # Unit tests for cricket overs & run-rate math
+│   ├── external-adapter.test.ts # Unit tests for CricAPI & generic feed parsing
+│   ├── formats.test.ts          # Unit tests for overs, run-rate, ratings, result & standout helpers
+│   ├── match-state.test.ts      # Unit tests for applyScorePatch, momentum & chase completion
+│   └── poll-service.test.ts     # Unit tests for poll creation/voting logic
 └── src/
     ├── shared/
     │   ├── types.ts           # MatchConfig, MatchState, Poll, CheerStats, RealtimeEvent
-    │   └── formats.ts         # Format rules (T20, ODI, TEST) + CRR/RRR math
+    │   └── formats.ts         # Format rules, CRR/RRR, win prob, player ratings, result & standout helpers
     ├── server/
     │   ├── index.ts           # Hono routes, Devvit menu & createMatchForm handlers
     │   ├── adapters/          # FeedAdapter, ModControlAdapter, ExternalApiAdapter
-    │   ├── services/          # AuthService, MatchService, PollService, DugoutService
+    │   ├── services/          # AuthService, MatchService, PollService, DugoutService, FeedSyncService
     │   └── monetization/      # GoldService (feature-flagged Gold SKUs)
     └── client/
         ├── App.tsx            # Match Center shell + connectRealtime subscription
-        └── components/        # ScoreboardHeader, LivePollsTab, FanDugoutTab, ModControlDrawer
+        └── components/        # ScoreboardHeader, LiveTab, ScorecardTab, LivePollsTab, FanDugoutTab,
+                               # StandoutPlayersCard, RatingBadge, WinProbabilityBar, WicketCards,
+                               # SparkleBurst, CricketIcons, ModControlDrawer
 ```
 
 ### Server HTTP Endpoints (`src/server/index.ts`)
@@ -110,7 +115,9 @@ Every event is isolated by `matchId` (e.g., `2026-12-22-ind-vs-sl-t20`).
 - `headline`: string (short live commentary ticker)
 - `version?`: number (monotonic ticker version used to drop out-of-order Realtime events)
 - `updatedAt`: number (epoch ms)
-- `MatchState` extends `LiveTickerState` with separately-stored `scorecards?: InningsScorecard[]` and `commentary?: CommentaryEntry[]`.
+- `MatchState` extends `LiveTickerState` with separately-stored `scorecards?: InningsScorecard[]`, `commentary?: CommentaryEntry[]`, and `momentum?: OverSummary[]`.
+- `CommentaryEntry.event` is typed as `string` to carry central ball outcome labels (e.g., `'0'`, `'1'`, `'4'`, `'6'`, `'W'`, `'WD'`, `'NB'`, `'INFO'`).
+- `applyScorePatch` auto-transitions `LIVE` 2nd-innings chases to `COMPLETED` once `runs >= target` and populates `resultText` via `computeMatchResultSummary` if unset.
 
 ---
 
@@ -123,6 +130,7 @@ All keys are prefixed cleanly to prevent collisions across matches and subreddit
 | `post:{postId}:matchId` | String | Maps a Reddit post to its `matchId`. |
 | `events:index` | Hash | `matchId -> JSON(MatchConfig)` for listing active/past events. |
 | `events:active` | Hash | `matchId -> "1"` for active (non-completed) matches synced by the scheduler. |
+| `events:active:backfilled` | String | `'1'` sentinel preventing repeated legacy backfills of `events:active` from `events:index`. |
 | `match:{matchId}:ticker` | String (JSON) | High-frequency `LiveTickerState` snapshot (score, overs, active batters/bowler). |
 | `match:{matchId}:scorecards` | String (JSON) | Full `InningsScorecard[]` tables, stored & fetched separately from ticker updates. |
 | `match:{matchId}:commentary` | String (JSON) | Bounded `CommentaryEntry[]` list (latest 40 entries). |
@@ -144,12 +152,13 @@ Channel name: **`match_<sanitized_matchId>`** (generated via `toRealtimeChannel(
 
 | Event Type | Payload | Triggered By |
 | :--- | :--- | :--- |
-| `SCORE_UPDATE` | `{ ticker: LiveTickerState, newCommentary?: CommentaryEntry[], momentumDelta?: OverSummary, scorecardsUpdated?: boolean }` | Mod Control Drawer or External API sync |
-| `POLL_OPEN` | `{ poll: Poll }` | Mod opens a new live poll |
+| `SCORE_UPDATE` | `{ ticker: LiveTickerState, newCommentary?: CommentaryEntry[], momentum?: OverSummary[], momentumDelta?: OverSummary, scorecardsUpdated?: boolean }` | Mod Control Drawer or External API sync |
+| `POLL_OPEN` | `{ poll: PollWithCounts }` | Mod opens a new live poll |
 | `POLL_CLOSE` | `{ pollId: string }` | Mod closes a poll |
 | `POLL_VOTE` | `{ pollId: string, counts: Record<string, number> }` | Any fan votes in a poll |
 | `MVP_UPDATE` | `{ counts: Record<string, number> }` | Any fan votes for Match MVP |
-| `CHEER_BURST` | `{ teamA: number, teamB: number }` | Any fan taps team cheer in Fan Dugout |
+| `CHEER_BURST` | `{ cheers: CheerStats }` | Any fan taps team cheer in Fan Dugout |
+| `REACTION_BURST` | `{ reactions: ReactionCounts, lastReaction: ReactionType }` | Any fan taps a stadium reaction button |
 
 ---
 

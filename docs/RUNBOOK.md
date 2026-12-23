@@ -4,7 +4,7 @@
 
 Since you are starting fresh with a Reddit account:
 1. **Create a Test Subreddit:**
-   - On Reddit, create a private or restricted subreddit (e.g., `r/CricketLiveTest`) with **fewer than 200 subscribers**. (Devvit `playtest` only runs on subreddits under 200 subscribers.)
+   - On Reddit, create a private or restricted subreddit (e.g., `r/CreasePulseTest`) with **fewer than 200 subscribers**. (Devvit `playtest` only runs on subreddits under 200 subscribers.)
 2. **Register as a Reddit Developer:**
    - Visit `https://developers.reddit.com`, sign in with your Reddit account, and accept the Developer Terms.
 3. **Authenticate the Devvit CLI:**
@@ -12,7 +12,7 @@ Since you are starting fresh with a Reddit account:
    npx devvit login
    ```
 4. **Link Your App Slug:**
-   - Register your app name (e.g. `cricket-live-center`) on `developers.reddit.com` or via `npx devvit init`, and ensure `"name"` in `devvit.json` matches your registered slug.
+   - Register your app name (`creasepulse`) on `developers.reddit.com` or via `npx devvit init`, and ensure `"name"` in `devvit.json` matches your registered slug.
 
 ---
 
@@ -26,12 +26,12 @@ npm install
 npm test
 
 # Start live playtest against your test subreddit
-npx devvit playtest r/CricketLiveTest
+npx devvit playtest r/CreasePulseTest
 ```
 
 Once `playtest` is running:
-- Open `https://www.reddit.com/r/CricketLiveTest` in your browser.
-- Click the subreddit **`...` / Mod Menu** → **Create Cricket Match Center**.
+- Open `https://www.reddit.com/r/CreasePulseTest` in your browser.
+- Click the subreddit **`...` / Mod Menu** → **Create CreasePulse Match Center**.
 - Fill in the match details (e.g. `IND` vs `SL`, Format `T20`, Match ID `2026-12-22-ind-vs-sl-t20`).
 
 ---
@@ -55,7 +55,7 @@ Once `playtest` is running:
 2. In the **Mod Live Control Panel** inside any match post:
    - Switch **Feed Mode** to **Auto API**, paste the match's `External Match ID`, and click **Save Feed & Sync Now**.
    - Devvit Scheduler (`* * * * *`) automatically polls the feed every 1 minute (with 20s Redis caching) and broadcasts `SCORE_UPDATE` to all connected fans.
-   - *Note:* `api.cricapi.com` is declared in `devvit.json` (`permissions.http.domains`) and requires Reddit domain approval (1–2 business days) for production subreddits >200 members.
+   - *Note:* `api.cricapi.com` and `creasepulse-api.vercel.app` are declared in `devvit.json` (`permissions.http.domains`) and require Reddit domain approval (1–2 business days) for production subreddits >200 members.
 
 ### Post-Match
 - [ ] Switch status to `COMPLETED` and set final `headline` (e.g., *"India win by X runs / Y wickets!"*).
