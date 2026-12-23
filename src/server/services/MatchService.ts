@@ -1,6 +1,7 @@
 import { redis, realtime } from '@devvit/web/server';
 import type { JsonValue } from '@devvit/web/shared';
 import {
+  computeMatchResultSummary,
   computeRequiredRunRate,
   computeRunRate,
   formatOvers,
@@ -104,6 +105,7 @@ export function applyScorePatch(params: {
   scorecards?: InningsScorecard[];
   momentum: OverSummary[];
   momentumDelta?: OverSummary;
+  momentumUpdated: boolean;
 } {
   const {
     config,
@@ -115,7 +117,12 @@ export function applyScorePatch(params: {
     now = Date.now(),
   } = params;
 
-  const { scorecards: patchScorecards, commentary: patchCommentary, ...tickerPatch } = patch;
+  const {
+    scorecards: patchScorecards,
+    commentary: patchCommentary,
+    momentum: patchMomentum,
+    ...tickerPatch
+  } = patch;
 
   // Canonicalize ballsBowled & overs
   let ballsBowled = currentTicker.ballsBowled ?? oversToBalls(currentTicker.overs);
@@ -192,6 +199,21 @@ export function applyScorePatch(params: {
       ? computeRequiredRunRate(ticker.target, ticker.runs, ticker.overs, config.format)
       : undefined;
 
+  // Auto-complete 2nd innings chases once target is achieved
+  if (
+    ticker.innings === 2 &&
+    ticker.target &&
+    ticker.target > 0 &&
+    ticker.runs >= ticker.target &&
+    ticker.status === 'LIVE'
+  ) {
+    ticker.status = 'COMPLETED';
+    const summary = computeMatchResultSummary(ticker, config);
+    if (summary && !ticker.resultText) {
+      ticker.resultText = summary;
+    }
+  }
+
   // Incremental commentary merge (deduplicate by id, cap at 40)
   let commentary: CommentaryEntry[] | undefined;
   let newCommentary: CommentaryEntry[] | undefined;
@@ -211,6 +233,24 @@ export function applyScorePatch(params: {
   // Per-innings momentum deduplication so innings 2 Over 1 never overwrites innings 1 Over 1
   let momentum = currentMomentum;
   let momentumDelta: OverSummary | undefined;
+  let momentumUpdated = false;
+
+  if (patchMomentum && patchMomentum.length > 0) {
+    const mergedMap = new Map<string, OverSummary>();
+    for (const o of currentMomentum) {
+      const inn = o.innings ?? 1;
+      mergedMap.set(`${inn}:${o.over}`, { ...o, innings: inn });
+    }
+    for (const o of patchMomentum) {
+      const inn = o.innings ?? ticker.innings;
+      mergedMap.set(`${inn}:${o.over}`, { ...o, innings: inn });
+    }
+    momentum = [...mergedMap.values()]
+      .sort((a, b) => (a.innings ?? 1) - (b.innings ?? 1) || a.over - b.over)
+      .slice(-40);
+    momentumUpdated = true;
+  }
+
   if (newOver) {
     const normalizedOver: OverSummary = {
       innings: newOver.innings ?? ticker.innings,
@@ -218,13 +258,14 @@ export function applyScorePatch(params: {
       runs: newOver.runs,
       wickets: newOver.wickets,
     };
-    const filtered = currentMomentum.filter(
+    const filtered = momentum.filter(
       (o) => (o.innings ?? 1) !== normalizedOver.innings || o.over !== normalizedOver.over
     );
     momentum = [...filtered, normalizedOver]
       .sort((a, b) => (a.innings ?? 1) - (b.innings ?? 1) || a.over - b.over)
       .slice(-40);
     momentumDelta = normalizedOver;
+    momentumUpdated = true;
   }
 
   return {
@@ -234,6 +275,7 @@ export function applyScorePatch(params: {
     scorecards: patchScorecards,
     momentum,
     momentumDelta,
+    momentumUpdated,
   };
 }
 
@@ -419,7 +461,7 @@ export class MatchService {
       this.getConfig(matchId),
       this.getTicker(matchId),
       patch.commentary?.length ? this.getCommentary(matchId) : Promise.resolve([]),
-      newOver ? this.getMomentum(matchId) : Promise.resolve([]),
+      newOver || patch.momentum?.length ? this.getMomentum(matchId) : Promise.resolve([]),
     ]);
 
     const result = applyScorePatch({
@@ -441,7 +483,7 @@ export class MatchService {
     if (result.scorecards) {
       writes.push(redis.set(scorecardsKey(matchId), JSON.stringify(result.scorecards)));
     }
-    if (result.momentumDelta) {
+    if (result.momentumUpdated) {
       writes.push(redis.set(momentumKey(matchId), JSON.stringify(result.momentum)));
     }
 
@@ -457,6 +499,7 @@ export class MatchService {
       type: 'SCORE_UPDATE',
       ticker: result.ticker,
       ...(result.newCommentary ? { newCommentary: result.newCommentary } : {}),
+      ...(result.momentumUpdated && !result.momentumDelta ? { momentum: result.momentum } : {}),
       ...(result.momentumDelta ? { momentumDelta: result.momentumDelta } : {}),
       ...(result.scorecards ? { scorecardsUpdated: true } : {}),
     };
@@ -465,7 +508,7 @@ export class MatchService {
     const [scorecards, commentary, momentum] = await Promise.all([
       result.scorecards ? Promise.resolve(result.scorecards) : this.getScorecards(matchId),
       result.commentary ? Promise.resolve(result.commentary) : this.getCommentary(matchId),
-      result.momentumDelta ? Promise.resolve(result.momentum) : this.getMomentum(matchId),
+      result.momentumUpdated ? Promise.resolve(result.momentum) : this.getMomentum(matchId),
     ]);
 
     return {

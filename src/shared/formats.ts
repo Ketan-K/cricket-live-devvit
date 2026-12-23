@@ -2,6 +2,7 @@ import type {
   BatterScore,
   BowlerScore,
   LiveTickerState,
+  MatchConfig,
   MatchFormat,
   MatchState,
   WinProbability,
@@ -283,8 +284,12 @@ export function computeMatchTension(
   }
 
   const dec = oversToDecimal(state.overs);
-  if ((format === 'T20' && dec >= 16) || (format === 'ODI' && dec >= 42)) {
-    return { level: 'RISING', label: 'Death Overs: Every Ball Counts' };
+  const isDeathOvers = (format === 'T20' && dec >= 16) || (format === 'ODI' && dec >= 42);
+  if (isDeathOvers) {
+    const chaseRrr = chase ? Number.parseFloat(chase.requiredRunRate) || 0 : 0;
+    if (state.innings !== 2 || chaseRrr >= 8.0) {
+      return { level: 'RISING', label: 'Death Overs: Every Ball Counts' };
+    }
   }
 
   return null;
@@ -446,4 +451,183 @@ export function computePlayerRating(
     return { label: 'Quiet', tier: 'QUIET', score: clamped };
   }
   return { label: 'Dull', tier: 'DULL', score: clamped };
+}
+
+/**
+ * Computes a human-readable match result summary when a match is completed
+ * or a 2nd-innings chase has concluded.
+ */
+export function computeMatchResultSummary(
+  state: MatchState | LiveTickerState,
+  config: Pick<MatchConfig, 'format' | 'teamA' | 'teamB'>
+): string | null {
+  if (state.resultText && state.resultText.trim()) {
+    return state.resultText.trim();
+  }
+
+  const batting = state.battingTeam === 'A' ? config.teamA : config.teamB;
+  const bowling = state.battingTeam === 'A' ? config.teamB : config.teamA;
+  const maxOvers = MATCH_FORMATS[config.format].maxOvers;
+  const bowledBalls = state.ballsBowled ?? oversToBalls(state.overs);
+  const ballsRemaining = maxOvers ? Math.max(0, maxOvers * 6 - bowledBalls) : 0;
+
+  if (state.innings === 2 && state.target && state.target > 0) {
+    if (state.runs >= state.target) {
+      const wktsLeft = Math.max(1, 10 - state.wickets);
+      const ballsText =
+        maxOvers && ballsRemaining > 0
+          ? ` (${ballsRemaining} ${ballsRemaining === 1 ? 'ball' : 'balls'} left)`
+          : '';
+      return `${batting.name} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}${ballsText}`;
+    }
+
+    const inningsEnded = state.wickets >= 10 || (maxOvers !== null && ballsRemaining === 0);
+    if (inningsEnded || state.status === 'COMPLETED') {
+      const margin = state.target - 1 - state.runs;
+      if (margin === 0) return 'Match tied';
+      if (margin > 0) {
+        return `${bowling.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`;
+      }
+    }
+  }
+
+  if (state.status === 'COMPLETED') {
+    return state.headline || 'Match completed';
+  }
+
+  return null;
+}
+
+export interface StandoutPlayer {
+  name: string;
+  teamCode: string;
+  bat?: string;
+  bowl?: string;
+  rating: PlayerRating;
+}
+
+function normalizePlayerName(a: string, b: string): boolean {
+  const na = a.trim().toLowerCase();
+  const nb = b.trim().toLowerCase();
+  if (!na || !nb) return false;
+  return na === nb || na.endsWith(` ${nb}`) || nb.endsWith(` ${na}`);
+}
+
+/**
+ * Extracts and ranks the top standout performers across both teams
+ * using `computePlayerRating`, for post-match highlights.
+ */
+export function getStandoutPlayers(
+  state: MatchState,
+  config: Pick<MatchConfig, 'format' | 'teamA' | 'teamB'>,
+  limit = 3
+): StandoutPlayer[] {
+  const candidates = new Map<
+    string,
+    { name: string; teamCode: string; batter?: BatterScore; bowler?: BowlerScore }
+  >();
+
+  const upsert = (name: string, teamCode: string, batter?: BatterScore, bowler?: BowlerScore) => {
+    const clean = name.trim();
+    if (!clean) return;
+    let existingKey: string | undefined;
+    for (const [k, v] of candidates.entries()) {
+      if (normalizePlayerName(v.name, clean)) {
+        existingKey = k;
+        break;
+      }
+    }
+    if (existingKey) {
+      const entry = candidates.get(existingKey)!;
+      if (batter && !entry.batter) entry.batter = batter;
+      if (bowler && !entry.bowler) entry.bowler = bowler;
+    } else {
+      candidates.set(clean.toLowerCase(), { name: clean, teamCode, batter, bowler });
+    }
+  };
+
+  for (const card of state.scorecards ?? []) {
+    const bowlTeamCode =
+      card.teamCode === config.teamA.code ? config.teamB.code : config.teamA.code;
+    for (const b of card.batters) {
+      upsert(b.name, card.teamCode, b, undefined);
+    }
+    for (const bw of card.bowlers) {
+      upsert(bw.name, bowlTeamCode, undefined, bw);
+    }
+  }
+
+  const activeBatCode = state.battingTeam === 'A' ? config.teamA.code : config.teamB.code;
+  const activeBowlCode = state.battingTeam === 'A' ? config.teamB.code : config.teamA.code;
+  if (state.strikerStats) {
+    upsert(state.strikerStats.name, activeBatCode, { ...state.strikerStats, onStrike: true }, undefined);
+  }
+  if (state.nonStrikerStats) {
+    upsert(state.nonStrikerStats.name, activeBatCode, state.nonStrikerStats, undefined);
+  }
+  if (state.bowlerStats) {
+    upsert(state.bowlerStats.name, activeBowlCode, undefined, state.bowlerStats);
+  }
+
+  const ranked: StandoutPlayer[] = [];
+  for (const c of candidates.values()) {
+    const rating = computePlayerRating(c.batter, c.bowler, config.format);
+    if (!rating) continue;
+
+    const bat =
+      c.batter && (c.batter.runs > 0 || c.batter.balls > 0 || c.batter.dismissal)
+        ? `${c.batter.runs}${c.batter.onStrike || !c.batter.dismissal ? '*' : ''}(${c.batter.balls})`
+        : undefined;
+    const hasBowled = Boolean(
+      c.bowler &&
+        (c.bowler.wickets > 0 ||
+          c.bowler.runs > 0 ||
+          (c.bowler.overs && c.bowler.overs !== '0' && c.bowler.overs !== '0.0'))
+    );
+    const bowl =
+      hasBowled && c.bowler ? `${c.bowler.wickets}/${c.bowler.runs} (${c.bowler.overs})` : undefined;
+
+    ranked.push({
+      name: c.name,
+      teamCode: c.teamCode,
+      bat,
+      bowl,
+      rating,
+    });
+  }
+
+  let winningTeamCode: string | undefined;
+  if (state.innings === 2 && state.target && state.target > 0) {
+    const batCode = state.battingTeam === 'A' ? config.teamA.code : config.teamB.code;
+    const bowlCode = state.battingTeam === 'A' ? config.teamB.code : config.teamA.code;
+    if (state.runs >= state.target) {
+      winningTeamCode = batCode;
+    } else if (state.runs < state.target - 1 && state.status === 'COMPLETED') {
+      winningTeamCode = bowlCode;
+    }
+  } else if (state.resultText) {
+    const lowerRes = state.resultText.toLowerCase();
+    if (
+      lowerRes.includes(`${config.teamA.name.toLowerCase()} won`) ||
+      lowerRes.includes(`${config.teamA.code.toLowerCase()} won`)
+    ) {
+      winningTeamCode = config.teamA.code;
+    } else if (
+      lowerRes.includes(`${config.teamB.name.toLowerCase()} won`) ||
+      lowerRes.includes(`${config.teamB.code.toLowerCase()} won`)
+    ) {
+      winningTeamCode = config.teamB.code;
+    }
+  }
+
+  return ranked
+    .sort((a, b) => {
+      if (winningTeamCode) {
+        const aWin = a.teamCode === winningTeamCode;
+        const bWin = b.teamCode === winningTeamCode;
+        if (aWin !== bWin) return aWin ? -1 : 1;
+      }
+      return b.rating.score - a.rating.score;
+    })
+    .slice(0, limit);
 }

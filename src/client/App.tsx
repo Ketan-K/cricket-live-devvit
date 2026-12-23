@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addWebViewModeListener,
   connectRealtime,
@@ -26,6 +26,7 @@ import { LivePollsTab } from './components/LivePollsTab';
 import { ScorecardTab } from './components/ScorecardTab';
 import { FanDugoutTab } from './components/FanDugoutTab';
 import { ModControlDrawer } from './components/ModControlDrawer';
+import { StandoutPlayersCard } from './components/StandoutPlayersCard';
 import { WinProbabilityBar } from './components/WinProbabilityBar';
 import { CricketBatIcon, CricketStumpsIcon } from './components/CricketIcons';
 
@@ -155,6 +156,7 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
   const [connected, setConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<'live' | 'scorecard' | 'squads'>('live');
+  const initializedTabRef = useRef(false);
   const [showModDrawer, setShowModDrawer] = useState(false);
   const [isInline, setIsInline] = useState<boolean>(() => {
     if ((window as unknown as { __CP_MODE__?: string }).__CP_MODE__ === 'expanded') {
@@ -203,6 +205,14 @@ export default function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as MatchSnapshot;
       setSnapshot(data);
+      if (!initializedTabRef.current) {
+        initializedTabRef.current = true;
+        const done =
+          data.state.status === 'COMPLETED' ||
+          (data.state.innings === 2 &&
+            Boolean(data.state.target && data.state.target > 0 && data.state.runs >= data.state.target));
+        if (done) setActiveTab('scorecard');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load match');
     }
@@ -274,8 +284,8 @@ export default function App() {
                     .slice(0, 40);
                 }
 
-                let nextMomentum = prev.momentum;
-                if (event.momentumDelta) {
+                let nextMomentum = event.momentum ?? prev.momentum;
+                if (!event.momentum && event.momentumDelta) {
                   const delta = event.momentumDelta;
                   const deltaInnings = delta.innings ?? event.ticker.innings;
                   const filtered = prev.momentum.filter(
@@ -560,6 +570,14 @@ export default function App() {
   }
 
   const featuredPolls = snapshot.polls.slice(0, 1);
+  const isCompleted =
+    snapshot.state.status === 'COMPLETED' ||
+    (snapshot.state.innings === 2 &&
+      Boolean(
+        snapshot.state.target &&
+          snapshot.state.target > 0 &&
+          snapshot.state.runs >= snapshot.state.target
+      ));
 
   if (isInline) {
     return (
@@ -569,29 +587,36 @@ export default function App() {
           <ScoreboardHeader
             config={snapshot.config}
             state={snapshot.state}
+            momentum={snapshot.momentum}
             connected={connected}
             isMod={snapshot.viewer.isMod}
             compact
             onToggleModDrawer={handleOpenExpanded}
           />
 
-          <WinProbabilityBar config={snapshot.config} state={snapshot.state} />
-
-          <CheerAndReactionsBar
-            config={snapshot.config}
-            cheers={snapshot.cheers}
-            reactions={snapshot.reactions}
-            compact
-            onCheer={(side) => void handleCheer(side)}
-            onReaction={(r) => void handleReaction(r)}
-          />
-
-          {featuredPolls.length > 0 ? (
-            <LivePollsTab polls={featuredPolls} compact onVote={handlePollVote} />
+          {isCompleted ? (
+            <StandoutPlayersCard config={snapshot.config} state={snapshot.state} compact />
           ) : (
-            <div className="rounded-xl border border-white/10 bg-[#131F23] px-3 py-2.5 text-center text-xs text-[#8BA2AD]">
-              Scorecard, live polls &amp; MVP voting inside the Full Match Arena
-            </div>
+            <>
+              <WinProbabilityBar config={snapshot.config} state={snapshot.state} />
+
+              <CheerAndReactionsBar
+                config={snapshot.config}
+                cheers={snapshot.cheers}
+                reactions={snapshot.reactions}
+                compact
+                onCheer={(side) => void handleCheer(side)}
+                onReaction={(r) => void handleReaction(r)}
+              />
+
+              {featuredPolls.length > 0 ? (
+                <LivePollsTab polls={featuredPolls} compact onVote={handlePollVote} />
+              ) : (
+                <div className="rounded-xl border border-white/10 bg-[#131F23] px-3 py-2.5 text-center text-xs text-[#8BA2AD]">
+                  Scorecard, live polls &amp; MVP voting inside the Full Match Arena
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -613,6 +638,7 @@ export default function App() {
       <ScoreboardHeader
         config={snapshot.config}
         state={snapshot.state}
+        momentum={snapshot.momentum}
         connected={connected}
         isMod={snapshot.viewer.isMod}
         onToggleModDrawer={() => setShowModDrawer((v) => !v)}
@@ -644,15 +670,21 @@ export default function App() {
         />
       )}
 
-      <WinProbabilityBar config={snapshot.config} state={snapshot.state} />
+      {isCompleted ? (
+        <StandoutPlayersCard config={snapshot.config} state={snapshot.state} />
+      ) : (
+        <>
+          <WinProbabilityBar config={snapshot.config} state={snapshot.state} />
 
-      <CheerAndReactionsBar
-        config={snapshot.config}
-        cheers={snapshot.cheers}
-        reactions={snapshot.reactions}
-        onCheer={(side) => void handleCheer(side)}
-        onReaction={(r) => void handleReaction(r)}
-      />
+          <CheerAndReactionsBar
+            config={snapshot.config}
+            cheers={snapshot.cheers}
+            reactions={snapshot.reactions}
+            onCheer={(side) => void handleCheer(side)}
+            onReaction={(r) => void handleReaction(r)}
+          />
+        </>
+      )}
 
       {/* Reddit-Style Underline 3-Tab Navigation */}
       <div

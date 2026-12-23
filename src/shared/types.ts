@@ -69,7 +69,7 @@ export interface CommentaryEntry {
   id: string;
   over: string;
   text: string;
-  event?: '4' | '6' | 'W' | 'TENSION' | 'INFO';
+  event?: string;
 }
 
 export interface InningsSummary {
@@ -133,6 +133,7 @@ export interface LiveTickerState {
 export interface MatchState extends LiveTickerState {
   scorecards?: InningsScorecard[];
   commentary?: CommentaryEntry[];
+  momentum?: OverSummary[];
 }
 
 export interface OverSummary {
@@ -200,6 +201,7 @@ export type RealtimeEvent =
       type: 'SCORE_UPDATE';
       ticker: LiveTickerState;
       newCommentary?: CommentaryEntry[];
+      momentum?: OverSummary[];
       momentumDelta?: OverSummary;
       scorecardsUpdated?: boolean;
     }

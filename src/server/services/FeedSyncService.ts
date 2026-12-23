@@ -117,19 +117,26 @@ export class FeedSyncService {
     const activeMap = await redis.hGetAll('events:active');
     let candidateIds = Object.keys(activeMap);
 
-    // Backfill `events:active` from `events:index` for matches created before active-index tracking
-    if (candidateIds.length === 0) {
+    // One-time backfill of `events:active` from `events:index` for legacy matches
+    if (candidateIds.length === 0 && !(await redis.get('events:active:backfilled'))) {
       const allConfigs = await redis.hGetAll('events:index');
       const entries = Object.values(allConfigs).map((raw) => JSON.parse(raw) as MatchConfig);
-      candidateIds = entries
-        .filter((c) => c.feedMode === 'EXTERNAL_API' && Boolean(c.externalMatchId))
-        .map((c) => c.matchId);
+      const nonCompleted: string[] = [];
+      for (const c of entries) {
+        if (c.feedMode !== 'EXTERNAL_API' || !c.externalMatchId) continue;
+        const ticker = await MatchService.getTicker(c.matchId);
+        if (ticker.status !== 'COMPLETED') {
+          nonCompleted.push(c.matchId);
+        }
+      }
+      candidateIds = nonCompleted;
       if (candidateIds.length > 0) {
         await redis.hSet(
           'events:active',
           Object.fromEntries(candidateIds.map((id) => [id, '1']))
         );
       }
+      await redis.set('events:active:backfilled', '1');
     }
 
     if (candidateIds.length === 0) return 0;

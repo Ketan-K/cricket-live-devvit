@@ -243,16 +243,30 @@ function parseCrexHtml(html: string) {
 
   const recentBalls = recentBallEvents.map((b) => b.label);
 
+  // Build central ball-by-ball lookup ("15.5" -> "0", "16.1" -> "6") from sv3.rb
+  const ballOutcomeByOverBall = new Map<string, string>();
+  for (const ov of innOvers) {
+    if (typeof ov.o !== 'number') continue;
+    const overPrefix = Math.max(0, ov.o - 1);
+    let legalCount = 0;
+    for (const ball of ov.b ?? []) {
+      const label = (ball.u ?? '0').trim().toUpperCase();
+      if (!label) continue;
+      const isLegal = !label.includes('WD') && !label.includes('NB');
+      if (isLegal) legalCount += 1;
+      const key = `${overPrefix}.${Math.max(1, legalCount)}`;
+      ballOutcomeByOverBall.set(key, label);
+    }
+  }
+
   // Commentary from getBallFeeds (filter out empty/ad/over-marker placeholders & strip HTML)
   const commentary = (ballFeeds ?? [])
     .filter((bf) => (bf.c1 || bf.c2) && typeof bf.o === 'string' && bf.o.includes('.'))
     .slice(0, 12)
     .map((bf, idx) => {
       const text = cleanCommentaryText([bf.c1, bf.c2].filter(Boolean).join(' - '));
-      const event =
-        bf.b === '4' || bf.b === '6' || bf.b === 'W'
-          ? (bf.b as '4' | '6' | 'W')
-          : ('INFO' as const);
+      const rawBall = typeof bf.b === 'string' ? bf.b.trim().toUpperCase() : '';
+      const event = rawBall || (bf.o ? ballOutcomeByOverBall.get(bf.o.trim()) : undefined) || 'INFO';
       return {
         id: String(bf.id ?? idx),
         over: bf.o ?? '',

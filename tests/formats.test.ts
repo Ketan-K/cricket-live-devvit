@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MATCH_FORMATS,
   computeChaseEquation,
+  computeMatchResultSummary,
   computeMatchTension,
   computePlayerRating,
   computeRequiredRunRate,
@@ -9,6 +10,7 @@ import {
   computeWinProbability,
   formatOvers,
   getMatchPhaseLabel,
+  getStandoutPlayers,
   getTeamFlag,
   oversToBalls,
   oversToDecimal,
@@ -125,6 +127,20 @@ describe('cricket format math', () => {
     );
     expect(wicketPressure?.level).toBe('RISING');
     expect(wicketPressure?.label).toContain('Wicket');
+
+    const easyChase = computeMatchTension(
+      {
+        ...baseState,
+        innings: 2,
+        runs: 169,
+        target: 180,
+        overs: '16.2',
+        runRate: '10.35',
+        requiredRunRate: '3.00',
+      },
+      'T20'
+    );
+    expect(easyChase).toBeNull();
   });
 
   it('computes live win probability for 1st/2nd innings and respects feed overrides', () => {
@@ -197,5 +213,81 @@ describe('cricket format math', () => {
       'T20'
     );
     expect(dullBowler?.label).toBe('Dull');
+  });
+
+  it('computes match result summary for completed chases and defenses', () => {
+    const chaseWon = computeMatchResultSummary(
+      {
+        status: 'COMPLETED',
+        innings: 2,
+        battingTeam: 'A',
+        runs: 169,
+        wickets: 5,
+        ballsBowled: 99,
+        overs: '16.3',
+        target: 169,
+        runRate: '10.24',
+        striker: 'Naman Dhir',
+        nonStriker: 'Shivam Dube',
+        bowler: 'Kamindu Mendis',
+        recentBalls: [],
+        headline: '',
+        updatedAt: Date.now(),
+      },
+      {
+        format: 'T20',
+        teamA: { code: 'IND', name: 'India', color: '#0070f3' },
+        teamB: { code: 'SL', name: 'Sri Lanka', color: '#003580' },
+      }
+    );
+    expect(chaseWon).toBe('India won by 5 wickets (21 balls left)');
+  });
+
+  it('ranks standout players across scorecards and live stats', () => {
+    const standouts = getStandoutPlayers(
+      {
+        status: 'COMPLETED',
+        innings: 2,
+        battingTeam: 'A',
+        runs: 169,
+        wickets: 5,
+        ballsBowled: 99,
+        overs: '16.3',
+        target: 169,
+        runRate: '10.24',
+        striker: 'Naman Dhir',
+        nonStriker: 'Shivam Dube',
+        bowler: 'Kamindu Mendis',
+        strikerStats: { name: 'Naman Dhir', runs: 28, balls: 19, onStrike: true },
+        scorecards: [
+          {
+            innings: 1,
+            teamCode: 'SL',
+            teamName: 'Sri Lanka',
+            total: '168/8',
+            overs: '20.0',
+            batters: [
+              { name: 'Pathum Nissanka', runs: 52, balls: 38, fours: 5, sixes: 1, dismissal: 'b Bumrah' },
+            ],
+            bowlers: [{ name: 'Jasprit Bumrah', overs: '4.0', maidens: 1, runs: 18, wickets: 3 }],
+          },
+        ],
+        recentBalls: [],
+        headline: '',
+        updatedAt: Date.now(),
+      },
+      {
+        format: 'T20',
+        teamA: { code: 'IND', name: 'India', color: '#0070f3' },
+        teamB: { code: 'SL', name: 'Sri Lanka', color: '#003580' },
+      },
+      3
+    );
+
+    expect(standouts).toHaveLength(3);
+    expect(standouts[0]?.name).toBe('Jasprit Bumrah');
+    expect(standouts[0]?.rating.label).toBe('On Fire');
+    expect(standouts[1]?.name).toBe('Naman Dhir');
+    expect(standouts[2]?.name).toBe('Pathum Nissanka');
   });
 });

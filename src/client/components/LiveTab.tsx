@@ -10,19 +10,65 @@ interface LiveTabProps {
   onVote: (pollId: string, optionId: string) => Promise<void>;
 }
 
+function inferBallBadge(event: string | undefined, text: string): string | undefined {
+  if (event && event !== 'INFO' && event !== 'TENSION') return event;
+  const t = text.toLowerCase();
+  if (/\bout\b|\bwicket\b|\bbowled\b|\bcaught\b|\blbw\b|\bstumped\b|\brun out\b/.test(t)) return 'W';
+  if (/\bsix\b/.test(t)) return '6';
+  if (/\bfour\b|\bboundary\b/.test(t)) return '4';
+  if (/\bwide\b/.test(t)) return 'WD';
+  if (/\bno[\s-]ball\b/.test(t)) return 'NB';
+  if (/\bthree runs?\b/.test(t)) return '3';
+  if (/\btwo runs?\b|\bcouple of runs?\b/.test(t)) return '2';
+  if (/\bsingle\b|\b1 run\b/.test(t)) return '1';
+  if (/\bno run\b|\bdot\b|\bducks under\b|\bleaves\b|\bmisses\b/.test(t)) return '0';
+  return undefined;
+}
+
+function buildCentralBallMap(state: MatchState): Map<string, string> {
+  const map = new Map<string, string>();
+  const events = state.recentBallEvents ?? [];
+  if (events.length === 0) return map;
+
+  const legalTotals = new Map<number, number>();
+  let maxOver = 0;
+  for (const ev of events) {
+    if (ev.over > maxOver) maxOver = ev.over;
+    if (ev.isLegal) legalTotals.set(ev.over, (legalTotals.get(ev.over) ?? 0) + 1);
+  }
+
+  const seenLegal = new Map<number, number>();
+  for (const ev of events) {
+    const totalInSlice = legalTotals.get(ev.over) ?? 0;
+    const startOffset =
+      ev.over < maxOver && totalInSlice < 6 ? 6 - totalInSlice : 0;
+    const prevSeen = seenLegal.get(ev.over) ?? 0;
+    const nextSeen = ev.isLegal ? prevSeen + 1 : Math.max(1, prevSeen);
+    if (ev.isLegal) seenLegal.set(ev.over, nextSeen);
+    const overPrefix = Math.max(0, ev.over - 1);
+    map.set(`${overPrefix}.${startOffset + nextSeen}`, ev.label);
+  }
+
+  return map;
+}
+
 export function LiveTab({ config, state, momentum, polls, onVote }: LiveTabProps) {
+  const isCompleted =
+    state.status === 'COMPLETED' ||
+    (state.innings === 2 && Boolean(state.target && state.target > 0 && state.runs >= state.target));
   const chase =
-    state.innings === 2
+    !isCompleted && state.innings === 2
       ? computeChaseEquation(state.target, state.runs, state.overs, config.format)
       : null;
-  const tension = computeMatchTension(state, config.format);
+  const tension = !isCompleted ? computeMatchTension(state, config.format) : null;
   const commentary = state.commentary ?? [];
   const inningsMomentum = momentum.filter((o) => (o.innings ?? 1) === state.innings);
+  const centralBallMap = buildCentralBallMap(state);
 
   return (
     <div className="space-y-2.5">
-      {/* Active Polls (shown at top when open) */}
-      {polls.length > 0 && <LivePollsTab polls={polls} onVote={onVote} />}
+      {/* Active Polls (hidden once match is completed) */}
+      {!isCompleted && polls.length > 0 && <LivePollsTab polls={polls} onVote={onVote} />}
 
       {/* Over-by-Over Momentum */}
       {inningsMomentum.length > 0 && (
@@ -106,13 +152,26 @@ export function LiveTab({ config, state, momentum, polls, onVote }: LiveTabProps
                   ? Number.parseInt(arr[idx - 1]?.over.split('.')[0] ?? '', 10)
                   : overNum;
               const showOverBreak = idx > 0 && Number.isFinite(overNum) && overNum !== prevOverNum;
+              const completedOverNum = overNum + 1;
+              const overSummary = showOverBreak
+                ? inningsMomentum.find((o) => o.over === completedOverNum)
+                : undefined;
 
               return (
                 <li key={entry.id} className="py-2 text-xs">
                   {showOverBreak && (
                     <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#8BA2AD]">
                       <span className="h-px flex-1 bg-white/10" />
-                      <span>End of Over {overNum + 1}</span>
+                      <span className="tabular-nums">
+                        End of Over {completedOverNum}
+                        {overSummary
+                          ? ` · ${overSummary.runs} ${overSummary.runs === 1 ? 'run' : 'runs'}${
+                              overSummary.wickets > 0
+                                ? `, ${overSummary.wickets} ${overSummary.wickets === 1 ? 'wkt' : 'wkts'}`
+                                : ''
+                            }`
+                          : ''}
+                      </span>
                       <span className="h-px flex-1 bg-white/10" />
                     </div>
                   )}
@@ -121,19 +180,33 @@ export function LiveTab({ config, state, momentum, polls, onVote }: LiveTabProps
                       <span className="font-mono text-[11px] font-bold text-[#8BA2AD] tabular-nums">
                         {entry.over}
                       </span>
-                      {entry.event && entry.event !== 'INFO' && (
-                        <span
-                          className={`rounded px-1 py-0.5 text-[10px] font-extrabold leading-none ${
-                            entry.event === '6'
-                              ? 'bg-[#FF4500] text-white'
-                              : entry.event === '4'
-                                ? 'bg-[#7193FF] text-[#0B1416]'
-                                : 'bg-rose-500 text-white'
-                          }`}
-                        >
-                          {entry.event}
-                        </span>
-                      )}
+                      {(() => {
+                        const stored = centralBallMap.get(entry.over.trim());
+                        const badge = inferBallBadge(
+                          entry.event && entry.event !== 'INFO' && entry.event !== 'TENSION'
+                            ? entry.event
+                            : stored,
+                          entry.text
+                        );
+                        if (!badge) return null;
+                        return (
+                          <span
+                            className={`inline-flex min-w-5 items-center justify-center rounded px-1 py-0.5 text-[10px] font-extrabold leading-none tabular-nums ${
+                              badge === '6'
+                                ? 'bg-[#FF4500] text-white'
+                                : badge === '4'
+                                  ? 'bg-[#7193FF] text-[#0B1416]'
+                                  : badge === 'W'
+                                    ? 'bg-rose-500 text-white'
+                                    : badge.includes('WD') || badge.includes('NB')
+                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                                      : 'bg-[#1A282D] text-[#D7DADC] border border-white/10'
+                            }`}
+                          >
+                            {badge}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <p className="text-[#D7DADC] leading-relaxed">{entry.text}</p>
                   </div>

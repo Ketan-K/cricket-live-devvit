@@ -101,6 +101,9 @@ export function parseExternalCricketPayload(
       ...(Array.isArray(raw.commentary)
         ? { commentary: raw.commentary as MatchState['commentary'] }
         : {}),
+      ...(Array.isArray(raw.momentum)
+        ? { momentum: raw.momentum as MatchState['momentum'] }
+        : {}),
       ...(recentBalls ? { recentBalls } : {}),
       ...(recentBallEvents ? { recentBallEvents } : {}),
       ...(raw.winProbability &&
