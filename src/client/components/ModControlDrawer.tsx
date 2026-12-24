@@ -299,7 +299,7 @@ export function ModControlDrawer({
             </form>
           )}
 
-          {/* Import Live JSON Patch (Extension / Console Fallback) */}
+          {/* Import Live JSON Patch */}
           <button
             type="button"
             onClick={() => setShowJsonImport((v) => !v)}

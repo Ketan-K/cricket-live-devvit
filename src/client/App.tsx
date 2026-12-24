@@ -250,9 +250,10 @@ export default function App() {
     void loadSnapshot();
   }, [loadSnapshot]);
 
-  // Listen for live score patches from the CreasePulse Mod Sync Chrome Extension
+  // Listen for same-origin moderator score patch messages
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
       const msg = event.data as { type?: string; patch?: Partial<MatchState> } | null;
       if (!msg || msg.type !== 'CREASEPULSE_SYNC_PATCH' || !msg.patch) return;
       if (!snapshot?.viewer?.isMod) return;
