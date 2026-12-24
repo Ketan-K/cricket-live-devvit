@@ -4,11 +4,8 @@
     "redis": true,
     "realtime": true,
     "http": {
-      "enable": true,
-      "domains": [
-        "api.cricapi.com",
-        "api.bigballsdata.com"
-      ]
+      "enable": false,
+      "domains": []
     },
     "payments": false,
     "reddit": {
@@ -27,14 +24,6 @@
         "type": "string",
         "label": "Cricket API Base URL",
         "defaultValue": "https://api.cricapi.com/v1"
-      }
-    }
-  },
-  "scheduler": {
-    "tasks": {
-      "sync-live-matches": {
-        "endpoint": "/internal/scheduler/sync-matches",
-        "cron": "* * * * *"
       }
     }
   },
@@ -84,6 +73,7 @@
     ".git/**",
     "docs/**",
     "tests/**",
-    "vercel-api/**"
+    "vercel-api/**",
+    "chrome-extension/**"
   ]
 }

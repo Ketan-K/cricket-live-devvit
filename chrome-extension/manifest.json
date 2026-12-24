@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "CreasePulse Mod Sync",
+  "version": "1.0.0",
+  "description": "Reads live cricket scores from an open CREX tab and pushes updates into your open CreasePulse Reddit/local tab.",
+  "permissions": ["tabs", "scripting", "storage", "alarms"],
+  "host_permissions": [
+    "https://crex.com/*",
+    "https://www.crex.com/*",
+    "https://*.devvit.net/*",
+    "https://www.reddit.com/*",
+    "http://localhost:5173/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CreasePulse Mod Sync"
+  },
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.devvit.net/*", "http://localhost:5173/*"],
+      "js": ["devvit-bridge.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

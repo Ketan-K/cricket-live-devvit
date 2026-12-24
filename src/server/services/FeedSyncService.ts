@@ -118,35 +118,54 @@ export class FeedSyncService {
               };
             });
         } else if (trimmedBase.includes('cricapi.com')) {
-          const res = await fetch(
-            `${trimmedBase}/currentMatches?apikey=${encodeURIComponent(apiKey)}&offset=0`
-          );
-          if (res.ok) {
-            const json = (await res.json()) as {
-              data?: Array<{ id?: string; name?: string; status?: string; teams?: string[] }>;
-            };
-            options = (json.data ?? [])
-              .filter((m) => m.id && m.name)
-              .map((m) => {
-                const teamAName = m.teams?.[0] ?? 'Team A';
-                const teamBName = m.teams?.[1] ?? 'Team B';
-                const teamACode = toTeamCode(teamAName);
-                const teamBCode = toTeamCode(teamBName);
-                return {
-                  id: m.id!,
-                  label: `${m.name} (${m.status ?? 'LIVE'})`,
-                  title: m.name!,
-                  series: 'Live Cricket Series',
-                  teamAName,
-                  teamBName,
-                  teamACode,
-                  teamBCode,
-                  status: m.status ?? 'LIVE',
-                };
-              });
-          } else {
-            console.error('[listAvailableMatches] CricAPI HTTP', res.status);
+          type CricMatchItem = {
+            id?: string;
+            name?: string;
+            status?: string;
+            date?: string;
+            matchStarted?: boolean;
+            matchEnded?: boolean;
+            teams?: string[];
+          };
+          const [curRes, matRes] = await Promise.all([
+            fetch(`${trimmedBase}/currentMatches?apikey=${encodeURIComponent(apiKey)}&offset=0`).catch(
+              () => null
+            ),
+            fetch(`${trimmedBase}/matches?apikey=${encodeURIComponent(apiKey)}&offset=0`).catch(
+              () => null
+            ),
+          ]);
+          const combined: CricMatchItem[] = [];
+          const seen = new Set<string>();
+          for (const res of [curRes, matRes]) {
+            if (!res?.ok) continue;
+            const json = (await res.json()) as { data?: CricMatchItem[] };
+            for (const m of json.data ?? []) {
+              if (m.id && m.name && !seen.has(m.id)) {
+                seen.add(m.id);
+                combined.push(m);
+              }
+            }
           }
+          options = combined.map((m) => {
+            const teamAName = m.teams?.[0] ?? 'Team A';
+            const teamBName = m.teams?.[1] ?? 'Team B';
+            const teamACode = toTeamCode(teamAName);
+            const teamBCode = toTeamCode(teamBName);
+            const st = m.matchEnded ? 'FINISHED' : m.matchStarted ? 'LIVE' : 'SCHEDULED';
+            const dateStr = m.date ? ` (${m.date})` : '';
+            return {
+              id: m.id!,
+              label: `${m.name}${dateStr} · ${st} (${m.status ?? ''})`,
+              title: m.name!,
+              series: 'Live Cricket Series',
+              teamAName,
+              teamBName,
+              teamACode,
+              teamBCode,
+              status: st,
+            };
+          });
         }
       } catch (err) {
         console.error('[listAvailableMatches] error:', err);
@@ -163,13 +182,96 @@ export class FeedSyncService {
 
     const q = query?.trim().toLowerCase();
     if (!q) return options;
-    return options.filter(
+
+    const TEAM_ALIASES: Record<string, string> = {
+      ind: 'india',
+      sl: 'sri lanka',
+      aus: 'australia',
+      eng: 'england',
+      sa: 'south africa',
+      nz: 'new zealand',
+      pak: 'pakistan',
+      ban: 'bangladesh',
+      wi: 'west indies',
+      afg: 'afghanistan',
+    };
+    const searchTerm = TEAM_ALIASES[q] ?? q;
+    let filtered = options.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
-        o.teamAName.toLowerCase().includes(q) ||
-        o.teamBName.toLowerCase().includes(q) ||
-        o.series.toLowerCase().includes(q)
+        o.label.toLowerCase().includes(searchTerm) ||
+        o.teamAName.toLowerCase().includes(searchTerm) ||
+        o.teamBName.toLowerCase().includes(searchTerm) ||
+        o.series.toLowerCase().includes(searchTerm)
     );
+
+    if (filtered.length === 0 && baseUrl.includes('cricapi.com') && apiKey) {
+      try {
+        const sRes = await fetch(
+          `${baseUrl.replace(/\/$/, '')}/series?apikey=${encodeURIComponent(apiKey)}&offset=0&search=${encodeURIComponent(searchTerm)}`
+        );
+        if (sRes.ok) {
+          const sJson = (await sRes.json()) as {
+            data?: Array<{ id?: string; name?: string; startDate?: string }>;
+          };
+          const recentSeries = (sJson.data ?? [])
+            .filter((s) => s.id && s.name)
+            .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
+            .slice(0, 3);
+          const infoResponses = await Promise.all(
+            recentSeries.map((s) =>
+              fetch(
+                `${baseUrl.replace(/\/$/, '')}/series_info?apikey=${encodeURIComponent(apiKey)}&id=${encodeURIComponent(s.id!)}`
+              ).catch(() => null)
+            )
+          );
+          const extra: ExternalMatchOption[] = [];
+          const seen = new Set(options.map((o) => o.id));
+          for (const ir of infoResponses) {
+            if (!ir?.ok) continue;
+            const ij = (await ir.json()) as {
+              data?: {
+                info?: { name?: string };
+                matchList?: Array<{
+                  id?: string;
+                  name?: string;
+                  status?: string;
+                  date?: string;
+                  matchStarted?: boolean;
+                  matchEnded?: boolean;
+                  teams?: string[];
+                }>;
+              };
+            };
+            const seriesName = ij.data?.info?.name ?? 'Cricket Series';
+            for (const m of ij.data?.matchList ?? []) {
+              if (!m.id || !m.name || seen.has(m.id)) continue;
+              seen.add(m.id);
+              const teamAName = m.teams?.[0] ?? 'Team A';
+              const teamBName = m.teams?.[1] ?? 'Team B';
+              const st = m.matchEnded ? 'FINISHED' : m.matchStarted ? 'LIVE' : 'SCHEDULED';
+              const dateStr = m.date ? ` (${m.date})` : '';
+              extra.push({
+                id: m.id,
+                label: `${m.name}${dateStr} · ${st} (${m.status ?? ''})`,
+                title: m.name,
+                series: seriesName,
+                teamAName,
+                teamBName,
+                teamACode: toTeamCode(teamAName),
+                teamBCode: toTeamCode(teamBName),
+                status: st,
+              });
+            }
+          }
+          filtered = extra;
+        }
+      } catch {
+        // Ignore series search fallback error
+      }
+    }
+
+    return filtered;
   }
 
   private static async getAdapterWithKey(): Promise<{

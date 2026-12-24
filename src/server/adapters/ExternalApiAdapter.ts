@@ -3,7 +3,8 @@ import { formatOvers, oversToBalls } from '../../shared/formats';
 import type { BallEvent, MatchConfig, MatchState, MatchStatus } from '../../shared/types';
 import type { FeedAdapter, FetchStateOptions } from './FeedAdapter';
 
-const CACHE_TTL_SECONDS = 20;
+const DEFAULT_CACHE_TTL_SECONDS = 20;
+const CRICAPI_CACHE_TTL_SECONDS = 150; // ~2.5 min cache keeps 100 hits/day free tier covering a full T20 match
 
 interface CricApiScoreEntry {
   r?: number;
@@ -12,13 +13,46 @@ interface CricApiScoreEntry {
   inning?: string;
 }
 
+interface CricApiBatterEntry {
+  batsman?: { name?: string };
+  dismissal?: string;
+  'dismissal-text'?: string;
+  r?: number;
+  b?: number;
+  '4s'?: number;
+  '6s'?: number;
+  sr?: number;
+}
+
+interface CricApiBowlerEntry {
+  bowler?: { name?: string };
+  o?: number;
+  m?: number;
+  r?: number;
+  w?: number;
+  eco?: number;
+}
+
+interface CricApiScorecardInning {
+  inning?: string;
+  batting?: CricApiBatterEntry[];
+  bowling?: CricApiBowlerEntry[];
+  extras?: { r?: number; b?: number; lb?: number; w?: number; nb?: number; p?: number };
+  totals?: { R?: number; O?: number; W?: number };
+}
+
 interface CricApiMatchData {
   id?: string;
   name?: string;
   status?: string;
+  venue?: string;
+  tossWinner?: string;
+  tossChoice?: string;
+  matchWinner?: string;
   matchStarted?: boolean;
   matchEnded?: boolean;
   score?: CricApiScoreEntry[];
+  scorecard?: CricApiScorecardInning[];
 }
 
 interface BigBallsLiveState {
@@ -243,7 +277,7 @@ export function parseExternalCricketPayload(
     };
   }
 
-  // Case 3: CricAPI `/v1/match_info` payload
+  // Case 3: CricAPI `/v1/match_info` or `/v1/match_scorecard` payload
   const data = raw.data as CricApiMatchData | undefined;
   if (!data || typeof data !== 'object') {
     return null;
@@ -254,9 +288,9 @@ export function parseExternalCricketPayload(
   const firstScore = scores[0];
 
   let status: MatchStatus = 'UPCOMING';
-  if (data.matchEnded) {
+  if (data.matchEnded || (typeof data.matchWinner === 'string' && data.matchWinner.trim())) {
     status = 'COMPLETED';
-  } else if (data.matchStarted) {
+  } else if (data.matchStarted || scores.length > 0) {
     status = 'LIVE';
   }
 
@@ -278,6 +312,65 @@ export function parseExternalCricketPayload(
   const oversStr = typeof latestScore?.o === 'number' ? String(latestScore.o) : '0.0';
   const ballsBowled = oversToBalls(oversStr);
 
+  const rawScorecard = Array.isArray(data.scorecard) ? data.scorecard : [];
+  const scorecards = rawScorecard.map((inn, idx) => {
+    const innLabel = (inn.inning ?? '').toLowerCase();
+    const isTeamB =
+      innLabel.includes(config.teamB.name.toLowerCase()) ||
+      innLabel.includes(config.teamB.code.toLowerCase());
+    const teamCode = isTeamB ? config.teamB.code : config.teamA.code;
+    const teamName = isTeamB ? config.teamB.name : config.teamA.name;
+    const matchedScore = scores[idx];
+    const totalR = matchedScore?.r ?? inn.totals?.R ?? 0;
+    const totalW = matchedScore?.w ?? inn.totals?.W ?? 0;
+    const totalO = String(matchedScore?.o ?? inn.totals?.O ?? '0.0');
+    const extrasStr =
+      inn.extras && typeof inn.extras.r === 'number'
+        ? `${inn.extras.r} (b ${inn.extras.b ?? 0}, lb ${inn.extras.lb ?? 0}, wd ${inn.extras.w ?? 0}, nb ${inn.extras.nb ?? 0})`
+        : undefined;
+
+    return {
+      innings: idx + 1,
+      teamCode,
+      teamName,
+      total: `${totalR}/${totalW}`,
+      overs: totalO,
+      ...(extrasStr ? { extras: extrasStr } : {}),
+      batters: (inn.batting ?? []).map((b) => ({
+        name: b.batsman?.name ?? 'Batter',
+        runs: b.r ?? 0,
+        balls: b.b ?? 0,
+        fours: b['4s'] ?? 0,
+        sixes: b['6s'] ?? 0,
+        strikeRate: typeof b.sr === 'number' ? b.sr.toFixed(1) : undefined,
+        dismissal: b['dismissal-text'] || b.dismissal || 'not out',
+      })),
+      bowlers: (inn.bowling ?? []).map((bw) => ({
+        name: bw.bowler?.name ?? 'Bowler',
+        overs: String(bw.o ?? '0'),
+        maidens: bw.m ?? 0,
+        runs: bw.r ?? 0,
+        wickets: bw.w ?? 0,
+        economy: typeof bw.eco === 'number' ? bw.eco.toFixed(2) : undefined,
+      })),
+    };
+  });
+
+  const latestCard = scorecards[scorecards.length - 1];
+  const notOutBatters = (latestCard?.batters ?? []).filter(
+    (b) =>
+      !b.dismissal ||
+      b.dismissal.toLowerCase() === 'not out' ||
+      b.dismissal.toLowerCase() === 'batting'
+  );
+  const strikerStats = notOutBatters[0];
+  const nonStrikerStats = notOutBatters[1];
+  const bowlerStats = latestCard?.bowlers[latestCard.bowlers.length - 1];
+  const toss =
+    data.tossWinner && data.tossChoice
+      ? `${data.tossWinner} won toss & ${data.tossChoice}`
+      : undefined;
+
   return {
     status,
     innings,
@@ -288,7 +381,12 @@ export function parseExternalCricketPayload(
     overs: oversStr,
     ...(target ? { target } : {}),
     ...(firstInningsScore ? { firstInningsScore } : {}),
-    ...(data.matchEnded && typeof data.status === 'string' && data.status.trim()
+    ...(toss ? { toss } : {}),
+    ...(scorecards.length > 0 ? { scorecards } : {}),
+    ...(strikerStats ? { striker: strikerStats.name, strikerStats } : {}),
+    ...(nonStrikerStats ? { nonStriker: nonStrikerStats.name, nonStrikerStats } : {}),
+    ...(bowlerStats ? { bowler: bowlerStats.name, bowlerStats } : {}),
+    ...(status === 'COMPLETED' && typeof data.status === 'string' && data.status.trim()
       ? { resultText: data.status.trim() }
       : {}),
     ...(typeof data.status === 'string' && data.status.trim()
@@ -342,7 +440,7 @@ export class ExternalApiAdapter implements FeedAdapter {
 
     let url: string;
     if (isCricApi) {
-      url = `${trimmedBase}/match_info?apikey=${encodeURIComponent(this.apiKey ?? '')}&id=${encodeURIComponent(normalizedExternalId)}`;
+      url = `${trimmedBase}/match_scorecard?apikey=${encodeURIComponent(this.apiKey ?? '')}&id=${encodeURIComponent(normalizedExternalId)}`;
     } else if (isBigBalls) {
       const baseWithVersion = trimmedBase.endsWith('/v1') ? trimmedBase : `${trimmedBase}/v1`;
       url = `${baseWithVersion}/cricket/matches/${encodeURIComponent(normalizedExternalId)}/state`;
@@ -392,8 +490,9 @@ export class ExternalApiAdapter implements FeedAdapter {
         throw new Error('Unrecognized cricket payload format');
       }
 
+      const ttlSeconds = isCricApi ? CRICAPI_CACHE_TTL_SECONDS : DEFAULT_CACHE_TTL_SECONDS;
       await redis.set(cacheKey, JSON.stringify(normalized), {
-        expiration: new Date(Date.now() + CACHE_TTL_SECONDS * 1000),
+        expiration: new Date(Date.now() + ttlSeconds * 1000),
       });
       return normalized;
     } catch (err) {

@@ -62,7 +62,7 @@ function CheerAndReactionsBar({
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          aria-label={`Cheer ${config.teamA.name} (${cheers.teamA} cheers)`}
+          aria-label={`Cheer ${config.teamA.name} (${cheers.teamA} ${cheers.teamA === 1 ? 'cheer' : 'cheers'})`}
           onClick={() => onCheer('A')}
           className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-[#F2F4F5] hover:brightness-125 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer tabular-nums"
           style={{
@@ -81,7 +81,7 @@ function CheerAndReactionsBar({
         </button>
         <button
           type="button"
-          aria-label={`Cheer ${config.teamB.name} (${cheers.teamB} cheers)`}
+          aria-label={`Cheer ${config.teamB.name} (${cheers.teamB} ${cheers.teamB === 1 ? 'cheer' : 'cheers'})`}
           onClick={() => onCheer('B')}
           className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold text-[#F2F4F5] hover:brightness-125 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer tabular-nums"
           style={{
@@ -249,6 +249,19 @@ export default function App() {
   useEffect(() => {
     void loadSnapshot();
   }, [loadSnapshot]);
+
+  // Listen for live score patches from the CreasePulse Mod Sync Chrome Extension
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; patch?: Partial<MatchState> } | null;
+      if (!msg || msg.type !== 'CREASEPULSE_SYNC_PATCH' || !msg.patch) return;
+      if (!snapshot?.viewer?.isMod) return;
+      void handlePushScore(msg.patch);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot?.viewer?.isMod]);
 
   // Fallback live polling when Devvit Realtime is disconnected (e.g. local browser preview)
   useEffect(() => {
@@ -571,6 +584,17 @@ export default function App() {
     }
   }
 
+  async function handleLoadMatches(
+    query?: string
+  ): Promise<Array<{ id: string; label: string; status?: string }>> {
+    const res = await apiFetch(`/api/mod/matches?q=${encodeURIComponent(query ?? '')}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      matches?: Array<{ id: string; label: string; status?: string }>;
+    };
+    return data.matches ?? [];
+  }
+
   if (error) {
     return (
       <div className="mx-auto max-w-md p-6 text-center space-y-3">
@@ -694,6 +718,7 @@ export default function App() {
           onClose={() => setShowModDrawer(false)}
           onCreatePoll={handleCreatePoll}
           onUpdateFeed={handleUpdateFeed}
+          onLoadMatches={handleLoadMatches}
           onPushScore={handlePushScore}
         />
       )}

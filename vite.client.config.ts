@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { computeRequiredRunRate, computeRunRate } from './src/shared/formats';
+import { computeRequiredRunRate, computeRunRate, oversToBalls } from './src/shared/formats';
 import type { MatchSnapshot, ReactionType } from './src/shared/types';
 
 const CACHE_FILE = resolve(__dirname, '.local-match-cache.json');
@@ -687,7 +687,6 @@ function createLocalMockPlugin(): Plugin {
         };
 
         if (req.url.startsWith('/api/match/snapshot') && req.method === 'GET') {
-          await syncFromCrex();
           return sendJson(snapshot);
         }
         if (req.url === '/api/match/poll/vote' && req.method === 'POST') {
@@ -731,8 +730,52 @@ function createLocalMockPlugin(): Plugin {
         }
         if (req.url === '/api/mod/score' && req.method === 'POST') {
           const body = await readBody();
-          const patch = (body.patch ?? {}) as Partial<typeof snapshot.state>;
+          const rawPatch = (body.patch ?? {}) as Partial<typeof snapshot.state> & {
+            squadA?: string[];
+            squadB?: string[];
+          };
+          const { squadA: nextSquadA, squadB: nextSquadB, ...patch } = rawPatch;
+
+          if (Array.isArray(nextSquadA) && nextSquadA.length > 0) {
+            snapshot.config.squadA = Array.from(
+              new Set([...(snapshot.config.squadA ?? []), ...nextSquadA])
+            );
+          }
+          if (Array.isArray(nextSquadB) && nextSquadB.length > 0) {
+            snapshot.config.squadB = Array.from(
+              new Set([...(snapshot.config.squadB ?? []), ...nextSquadB])
+            );
+          }
+
+          if (Object.keys(snapshot.mvpCounts).length === 0) {
+            snapshot.userMvpVote = undefined;
+          }
+
+          if (Array.isArray(patch.commentary) && patch.commentary.length > 0) {
+            const seen = new Set<string>();
+            patch.commentary = [...patch.commentary, ...(snapshot.state.commentary ?? [])]
+              .filter((c) => {
+                if (!c?.id || seen.has(c.id)) return false;
+                seen.add(c.id);
+                return true;
+              })
+              .slice(0, 40);
+          }
+
+          if (Array.isArray(patch.momentum) && patch.momentum.length > 0) {
+            const byKey = new Map(
+              snapshot.momentum.map((o) => [`${o.innings ?? 1}:${o.over}`, o])
+            );
+            for (const ov of patch.momentum) {
+              byKey.set(`${ov.innings ?? patch.innings ?? snapshot.state.innings}:${ov.over}`, ov);
+            }
+            snapshot.momentum = Array.from(byKey.values()).sort(
+              (a, b) => (a.innings ?? 1) - (b.innings ?? 1) || a.over - b.over
+            );
+          }
+
           snapshot.state = { ...snapshot.state, ...patch, updatedAt: Date.now() };
+          snapshot.state.ballsBowled = oversToBalls(snapshot.state.overs);
           snapshot.state.runRate = computeRunRate(snapshot.state.runs, snapshot.state.overs);
           snapshot.state.requiredRunRate = computeRequiredRunRate(
             snapshot.state.target,
@@ -758,6 +801,182 @@ function createLocalMockPlugin(): Plugin {
           persistCache();
           return sendJson({ poll });
         }
+        if (req.url?.startsWith('/api/mod/matches') && req.method === 'GET') {
+          const urlObj = new URL(req.url, 'http://localhost');
+          const q = (urlObj.searchParams.get('q') ?? '').trim().toLowerCase();
+          const envText = existsSync(resolve(__dirname, '.env'))
+            ? readFileSync(resolve(__dirname, '.env'), 'utf8')
+            : '';
+          const envBase =
+            process.env.CRICAPI_BASE_URL ||
+            envText.match(/^CRICAPI_BASE_URL=(.+)$/m)?.[1]?.trim() ||
+            'https://api.cricapi.com/v1';
+          const apiKey =
+            process.env.CRICAPI_KEY ||
+            process.env.BIGBALLS_API_KEY ||
+            envText.match(/^(?:CRICAPI_KEY|BIGBALLS_API_KEY)=(.+)$/m)?.[1]?.trim();
+          if (!apiKey) {
+            return sendJson({ matches: [] });
+          }
+
+          if (envBase.includes('cricapi.com')) {
+            type CricItem = {
+              id?: string;
+              name?: string;
+              status?: string;
+              date?: string;
+              matchStarted?: boolean;
+              matchEnded?: boolean;
+            };
+            const [curRes, matRes] = await Promise.all([
+              fetch(
+                `${envBase.replace(/\/$/, '')}/currentMatches?apikey=${encodeURIComponent(apiKey)}&offset=0`
+              ).catch(() => null),
+              fetch(
+                `${envBase.replace(/\/$/, '')}/matches?apikey=${encodeURIComponent(apiKey)}&offset=0`
+              ).catch(() => null),
+            ]);
+            const combined: CricItem[] = [];
+            const seen = new Set<string>();
+            for (const r of [curRes, matRes]) {
+              if (!r?.ok) continue;
+              const j = (await r.json()) as { data?: CricItem[] };
+              for (const m of j.data ?? []) {
+                if (m.id && m.name && !seen.has(m.id)) {
+                  seen.add(m.id);
+                  combined.push(m);
+                }
+              }
+            }
+            let matches = combined.map((m) => {
+              const st = m.matchEnded ? 'FINISHED' : m.matchStarted ? 'LIVE' : 'SCHEDULED';
+              const dateStr = m.date ? ` (${m.date})` : '';
+              return {
+                id: m.id!,
+                label: `${m.name}${dateStr} · ${st} (${m.status ?? ''})`,
+                status: st,
+              };
+            });
+            if (q) {
+              const TEAM_ALIASES: Record<string, string> = {
+                ind: 'india',
+                sl: 'sri lanka',
+                aus: 'australia',
+                eng: 'england',
+                sa: 'south africa',
+                nz: 'new zealand',
+                pak: 'pakistan',
+                ban: 'bangladesh',
+                wi: 'west indies',
+                afg: 'afghanistan',
+              };
+              const term = TEAM_ALIASES[q] ?? q;
+              matches = matches.filter(
+                (m) => m.label.toLowerCase().includes(q) || m.label.toLowerCase().includes(term)
+              );
+              if (matches.length === 0) {
+                const sRes = await fetch(
+                  `${envBase.replace(/\/$/, '')}/series?apikey=${encodeURIComponent(apiKey)}&offset=0&search=${encodeURIComponent(term)}`
+                ).catch(() => null);
+                if (sRes?.ok) {
+                  const sJson = (await sRes.json()) as {
+                    data?: Array<{ id?: string; name?: string; startDate?: string }>;
+                  };
+                  const topSeries = (sJson.data ?? [])
+                    .filter((s) => s.id && s.name)
+                    .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
+                    .slice(0, 3);
+                  const infoRes = await Promise.all(
+                    topSeries.map((s) =>
+                      fetch(
+                        `${envBase.replace(/\/$/, '')}/series_info?apikey=${encodeURIComponent(apiKey)}&id=${encodeURIComponent(s.id!)}`
+                      ).catch(() => null)
+                    )
+                  );
+                  for (const ir of infoRes) {
+                    if (!ir?.ok) continue;
+                    const ij = (await ir.json()) as {
+                      data?: {
+                        matchList?: Array<{
+                          id?: string;
+                          name?: string;
+                          status?: string;
+                          date?: string;
+                          matchStarted?: boolean;
+                          matchEnded?: boolean;
+                        }>;
+                      };
+                    };
+                    for (const m of ij.data?.matchList ?? []) {
+                      if (!m.id || !m.name) continue;
+                      const st = m.matchEnded ? 'FINISHED' : m.matchStarted ? 'LIVE' : 'SCHEDULED';
+                      const dateStr = m.date ? ` (${m.date})` : '';
+                      matches.push({
+                        id: m.id,
+                        label: `${m.name}${dateStr} · ${st} (${m.status ?? ''})`,
+                        status: st,
+                      });
+                    }
+                  }
+                }
+              }
+            }
+            return sendJson({ matches });
+          }
+
+          const today = new Date().toISOString().slice(0, 10);
+          const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+          const [todayRes, ydayRes, recentRes] = await Promise.all([
+            fetch(
+              `https://api.bigballsdata.com/v1/cricket/matches?date=${today}&tz=Asia/Kolkata&limit=35`,
+              { headers: { 'x-api-key': apiKey } }
+            ).catch(() => null),
+            fetch(
+              `https://api.bigballsdata.com/v1/cricket/matches?date=${yesterday}&tz=Asia/Kolkata&limit=25`,
+              { headers: { 'x-api-key': apiKey } }
+            ).catch(() => null),
+            fetch(`https://api.bigballsdata.com/v1/cricket/matches?limit=25`, {
+              headers: { 'x-api-key': apiKey },
+            }).catch(() => null),
+          ]);
+          type BBMatch = {
+            id?: string;
+            league?: string;
+            status?: string;
+            kickoff_utc?: string;
+            home?: { name?: string; short_name?: string | null } | null;
+            away?: { name?: string; short_name?: string | null } | null;
+          };
+          const combined: BBMatch[] = [];
+          const seen = new Set<string>();
+          for (const r of [todayRes, ydayRes, recentRes]) {
+            if (!r?.ok) continue;
+            const j = (await r.json()) as { data?: BBMatch[] };
+            for (const m of j.data ?? []) {
+              if (m.id && !seen.has(m.id)) {
+                seen.add(m.id);
+                combined.push(m);
+              }
+            }
+          }
+          let matches = combined
+            .filter((m) => m.id && m.home?.name && m.away?.name)
+            .map((m) => {
+              const homeName = m.home!.name!;
+              const awayName = m.away!.name!;
+              const dateStr = m.kickoff_utc ? m.kickoff_utc.slice(0, 10) : '';
+              const st = (m.status ?? 'scheduled').toUpperCase();
+              return {
+                id: m.id!,
+                label: `${homeName} vs ${awayName} (${dateStr}) · ${st} — ${m.league ?? 'Cricket'}`,
+                status: st,
+              };
+            });
+          if (q) {
+            matches = matches.filter((m) => m.label.toLowerCase().includes(q));
+          }
+          return sendJson({ matches });
+        }
         if (req.url === '/api/mod/feed' && req.method === 'POST') {
           const body = await readBody();
           if (typeof body.externalMatchId === 'string' && body.externalMatchId.trim()) {
@@ -765,22 +984,222 @@ function createLocalMockPlugin(): Plugin {
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
             snapshot.config.externalMatchId = raw;
             if (isUuid && body.feedMode === 'EXTERNAL_API') {
+              const envText = existsSync(resolve(__dirname, '.env'))
+                ? readFileSync(resolve(__dirname, '.env'), 'utf8')
+                : '';
+              const envBase =
+                process.env.CRICAPI_BASE_URL ||
+                envText.match(/^CRICAPI_BASE_URL=(.+)$/m)?.[1]?.trim() ||
+                'https://api.cricapi.com/v1';
               const apiKey =
-                process.env.BIGBALLS_API_KEY ||
                 process.env.CRICAPI_KEY ||
-                (existsSync(resolve(__dirname, '.env'))
-                  ? readFileSync(resolve(__dirname, '.env'), 'utf8')
-                      .match(/^(?:BIGBALLS_API_KEY|CRICAPI_KEY)=(.+)$/m)?.[1]
-                      ?.trim()
-                  : undefined);
+                process.env.BIGBALLS_API_KEY ||
+                envText.match(/^(?:CRICAPI_KEY|BIGBALLS_API_KEY)=(.+)$/m)?.[1]?.trim();
               if (!apiKey) {
                 res.statusCode = 400;
                 return sendJson({ error: 'Missing CRICAPI_KEY or BIGBALLS_API_KEY in .env' });
               }
-              const bbRes = await fetch(
-                `https://api.bigballsdata.com/v1/cricket/matches/${encodeURIComponent(raw)}/state`,
-                { headers: { 'x-api-key': apiKey } }
-              );
+              if (envBase.includes('cricapi.com')) {
+                const cRes = await fetch(
+                  `${envBase.replace(/\/$/, '')}/match_scorecard?apikey=${encodeURIComponent(apiKey)}&id=${encodeURIComponent(raw)}`
+                );
+                const cJson = (await cRes.json()) as {
+                  status?: string;
+                  reason?: string;
+                  data?: {
+                    name?: string;
+                    matchType?: string;
+                    status?: string;
+                    venue?: string;
+                    tossWinner?: string;
+                    tossChoice?: string;
+                    matchWinner?: string;
+                    matchStarted?: boolean;
+                    matchEnded?: boolean;
+                    teams?: string[];
+                    score?: Array<{ r?: number; w?: number; o?: number; inning?: string }>;
+                    scorecard?: Array<{
+                      inning?: string;
+                      batting?: Array<{
+                        batsman?: { name?: string };
+                        dismissal?: string;
+                        'dismissal-text'?: string;
+                        r?: number;
+                        b?: number;
+                        '4s'?: number;
+                        '6s'?: number;
+                        sr?: number;
+                      }>;
+                      bowling?: Array<{
+                        bowler?: { name?: string };
+                        o?: number;
+                        m?: number;
+                        r?: number;
+                        w?: number;
+                        eco?: number;
+                      }>;
+                      extras?: { r?: number; b?: number; lb?: number; w?: number; nb?: number };
+                      totals?: { R?: number; O?: number; W?: number };
+                    }>;
+                  };
+                };
+                if (!cRes.ok || cJson.status === 'failure' || !cJson.data) {
+                  res.statusCode = cRes.status || 502;
+                  return sendJson({ error: cJson.reason ?? `CricAPI HTTP ${cRes.status}` });
+                }
+                const d = cJson.data;
+                const scores = Array.isArray(d.score) ? d.score : [];
+                const latest = scores[scores.length - 1];
+                const first = scores[0];
+                const tA = d.teams?.[0] ?? 'Team A';
+                const tB = d.teams?.[1] ?? 'Team B';
+                const toCode = (n: string) => {
+                  const words = n.trim().split(/\s+/).filter(Boolean);
+                  if (words.length >= 2) {
+                    return words.map((w) => w[0]).join('').toUpperCase().slice(0, 4);
+                  }
+                  return n.trim().slice(0, 3).toUpperCase() || 'TM';
+                };
+                const codeA = toCode(tA);
+                const codeB = toCode(tB);
+                snapshot.config.teamA = { ...snapshot.config.teamA, name: tA, code: codeA };
+                snapshot.config.teamB = { ...snapshot.config.teamB, name: tB, code: codeB };
+                snapshot.config.title = d.name ?? `${tA} vs ${tB}`;
+                snapshot.config.venue = d.venue ?? snapshot.config.venue;
+                snapshot.config.format =
+                  d.matchType?.toUpperCase() === 'ODI'
+                    ? 'ODI'
+                    : d.matchType?.toUpperCase() === 'TEST'
+                      ? 'TEST'
+                      : 'T20';
+                snapshot.config.series = d.name?.split(',').slice(1).join(',').trim() || 'Cricket';
+                snapshot.mvpCounts = {};
+
+                const scorecards = (d.scorecard ?? []).map((inn, idx) => {
+                  const innLabel = (inn.inning ?? '').toLowerCase();
+                  const isTeamB =
+                    innLabel.includes(tB.toLowerCase()) || innLabel.includes(codeB.toLowerCase());
+                  const matchedScore = scores[idx];
+                  const totalR = matchedScore?.r ?? inn.totals?.R ?? 0;
+                  const totalW = matchedScore?.w ?? inn.totals?.W ?? 0;
+                  const totalO = String(matchedScore?.o ?? inn.totals?.O ?? '0.0');
+                  return {
+                    innings: idx + 1,
+                    teamCode: isTeamB ? codeB : codeA,
+                    teamName: isTeamB ? tB : tA,
+                    total: `${totalR}/${totalW}`,
+                    overs: totalO,
+                    extras:
+                      inn.extras && typeof inn.extras.r === 'number'
+                        ? `${inn.extras.r} (b ${inn.extras.b ?? 0}, lb ${inn.extras.lb ?? 0}, wd ${inn.extras.w ?? 0}, nb ${inn.extras.nb ?? 0})`
+                        : undefined,
+                    batters: (inn.batting ?? []).map((b) => ({
+                      name: b.batsman?.name ?? 'Batter',
+                      runs: b.r ?? 0,
+                      balls: b.b ?? 0,
+                      fours: b['4s'] ?? 0,
+                      sixes: b['6s'] ?? 0,
+                      strikeRate: typeof b.sr === 'number' ? b.sr.toFixed(1) : undefined,
+                      dismissal: b['dismissal-text'] || b.dismissal || 'not out',
+                    })),
+                    bowlers: (inn.bowling ?? []).map((bw) => ({
+                      name: bw.bowler?.name ?? 'Bowler',
+                      overs: String(bw.o ?? '0'),
+                      maidens: bw.m ?? 0,
+                      runs: bw.r ?? 0,
+                      wickets: bw.w ?? 0,
+                      economy: typeof bw.eco === 'number' ? bw.eco.toFixed(2) : undefined,
+                    })),
+                  };
+                });
+
+                const cardA = scorecards.find((c) => c.teamCode === codeA);
+                const cardB = scorecards.find((c) => c.teamCode === codeB);
+                const uniq = (arr: string[]) => Array.from(new Set(arr.filter(Boolean)));
+                snapshot.config.squadA = uniq([
+                  ...(cardA?.batters ?? []).map((b) => b.name),
+                  ...(cardB?.bowlers ?? []).map((b) => b.name),
+                ]);
+                snapshot.config.squadB = uniq([
+                  ...(cardB?.batters ?? []).map((b) => b.name),
+                  ...(cardA?.bowlers ?? []).map((b) => b.name),
+                ]);
+
+                const latestCard = scorecards[scorecards.length - 1];
+                const notOut = (latestCard?.batters ?? []).filter(
+                  (b) =>
+                    !b.dismissal ||
+                    b.dismissal.toLowerCase() === 'not out' ||
+                    b.dismissal.toLowerCase() === 'batting'
+                );
+                const strikerStats = notOut[0];
+                const nonStrikerStats = notOut[1];
+                const bowlerStats = latestCard?.bowlers[latestCard.bowlers.length - 1];
+
+                const isDone = Boolean(d.matchEnded || d.matchWinner);
+                const runs = typeof latest?.r === 'number' ? latest.r : 0;
+                const wickets = typeof latest?.w === 'number' ? latest.w : 0;
+                const overs = typeof latest?.o === 'number' ? String(latest.o) : '0.0';
+                const innings = Math.min(4, Math.max(1, scores.length || 1));
+                const target =
+                  innings === 2 && typeof first?.r === 'number' ? first.r + 1 : undefined;
+                snapshot.state = {
+                  ...snapshot.state,
+                  status: isDone ? 'COMPLETED' : d.matchStarted || scores.length > 0 ? 'LIVE' : 'UPCOMING',
+                  innings,
+                  battingTeam: (latest?.inning ?? '').toLowerCase().includes(tB.toLowerCase())
+                    ? 'B'
+                    : 'A',
+                  runs,
+                  wickets,
+                  overs,
+                  runRate: computeRunRate(runs, overs),
+                  requiredRunRate: computeRequiredRunRate(
+                    target,
+                    runs,
+                    overs,
+                    snapshot.config.format
+                  ),
+                  target,
+                  firstInningsScore:
+                    innings >= 2 && typeof first?.r === 'number'
+                      ? `${first.r}/${first.w ?? 0} (${first.o ?? 0} ov)`
+                      : undefined,
+                  resultText: isDone ? d.status : undefined,
+                  headline: d.status ?? snapshot.config.title,
+                  toss:
+                    d.tossWinner && d.tossChoice
+                      ? `${d.tossWinner} won toss & ${d.tossChoice}`
+                      : undefined,
+                  scorecards,
+                  commentary: [],
+                  recentBalls: [],
+                  recentBallEvents: [],
+                  inningsSummaries: [],
+                  striker: strikerStats?.name ?? '',
+                  nonStriker: nonStrikerStats?.name ?? '',
+                  bowler: bowlerStats?.name ?? '',
+                  strikerStats,
+                  nonStrikerStats,
+                  bowlerStats,
+                  powerplay: undefined,
+                  partnership: undefined,
+                  updatedAt: Date.now(),
+                };
+                snapshot.momentum = [];
+                persistCache();
+                return sendJson({ config: snapshot.config, syncedState: snapshot.state });
+              }
+              const [bbRes, matchRes] = await Promise.all([
+                fetch(
+                  `https://api.bigballsdata.com/v1/cricket/matches/${encodeURIComponent(raw)}/state`,
+                  { headers: { 'x-api-key': apiKey } }
+                ),
+                fetch(
+                  `https://api.bigballsdata.com/v1/cricket/matches/${encodeURIComponent(raw)}`,
+                  { headers: { 'x-api-key': apiKey } }
+                ).catch(() => null),
+              ]);
               const bbJson = (await bbRes.json()) as {
                 data?: {
                   state?: {
@@ -801,6 +1220,44 @@ function createLocalMockPlugin(): Plugin {
                 res.statusCode = bbRes.status || 502;
                 return sendJson({ error: bbJson.error?.message ?? `BigBalls HTTP ${bbRes.status}` });
               }
+              if (matchRes?.ok) {
+                const mJson = (await matchRes.json()) as {
+                  data?: {
+                    league?: string;
+                    home?: { name?: string; short_name?: string | null } | null;
+                    away?: { name?: string; short_name?: string | null } | null;
+                  };
+                };
+                const md = mJson.data;
+                if (md?.home?.name && md?.away?.name) {
+                  const toCode = (n: string, s?: string | null) =>
+                    s?.trim().toUpperCase().slice(0, 4) ||
+                    n
+                      .split(/\s+/)
+                      .map((w) => w[0])
+                      .join('')
+                      .toUpperCase()
+                      .slice(0, 4) ||
+                    'TM';
+                  snapshot.config.teamA = {
+                    ...snapshot.config.teamA,
+                    name: md.home.name,
+                    code: toCode(md.home.name, md.home.short_name),
+                  };
+                  snapshot.config.teamB = {
+                    ...snapshot.config.teamB,
+                    name: md.away.name,
+                    code: toCode(md.away.name, md.away.short_name),
+                  };
+                  snapshot.config.title = `${md.home.name} vs ${md.away.name}`;
+                  snapshot.config.series = md.league ?? snapshot.config.series;
+                }
+              }
+              snapshot.state.scorecards = [];
+              snapshot.state.commentary = [];
+              snapshot.state.firstInningsScore = undefined;
+              snapshot.state.resultText = undefined;
+              snapshot.momentum = [];
               const st = bbJson.data?.state;
               if (st) {
                 const innings = Math.min(4, Math.max(1, Number(st.innings_number) || 1));
@@ -830,15 +1287,38 @@ function createLocalMockPlugin(): Plugin {
                   runs,
                   wickets,
                   overs,
-                  ...(target ? { target } : {}),
+                  runRate: computeRunRate(runs, overs),
+                  requiredRunRate: computeRequiredRunRate(
+                    target,
+                    runs,
+                    overs,
+                    snapshot.config.format
+                  ),
+                  ...(target ? { target } : { target: undefined }),
+                  firstInningsScore: target ? `${target - 1}` : undefined,
+                  striker: undefined,
+                  nonStriker: undefined,
+                  bowler: undefined,
+                  strikerStats: undefined,
+                  nonStrikerStats: undefined,
+                  bowlerStats: undefined,
+                  recentBalls: [],
+                  recentBallEvents: [],
+                  inningsSummaries: [],
+                  powerplay: undefined,
+                  partnership: undefined,
+                  toss: undefined,
                   headline:
                     target && st.result_method
                       ? `Target ${target} (${st.result_method})`
                       : typeof st.required_run_rate === 'number'
                         ? `RRR ${st.required_run_rate.toFixed(2)}`
-                        : snapshot.state.headline,
+                        : `${snapshot.config.title} — Live`,
                   updatedAt: Date.now(),
                 };
+                snapshot.config.squadA = [];
+                snapshot.config.squadB = [];
+                snapshot.mvpCounts = {};
               } else {
                 snapshot.state = { ...snapshot.state, status: 'UPCOMING', updatedAt: Date.now() };
               }

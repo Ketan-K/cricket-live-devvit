@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>CreasePulse Mod Sync</title>
+    <style>
+      body {
+        width: 320px;
+        margin: 0;
+        padding: 14px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #0b1416;
+        color: #f2f4f5;
+        font-size: 12px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      label {
+        display: block;
+        margin: 8px 0 4px;
+        color: #8ba2ad;
+        font-weight: 600;
+      }
+      select {
+        width: 100%;
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #131f23;
+        color: #f2f4f5;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+        gap: 8px;
+      }
+      button {
+        width: 100%;
+        margin-top: 12px;
+        padding: 8px 12px;
+        border: 0;
+        border-radius: 999px;
+        background: #ff4500;
+        color: #fff;
+        font-weight: 700;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .status {
+        margin-top: 10px;
+        padding: 8px;
+        border-radius: 8px;
+        background: #131f23;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #d7dadc;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>CreasePulse Mod Sync</h1>
+
+    <label for="crexSelect">Source CREX Tab</label>
+    <select id="crexSelect"></select>
+
+    <label for="targetSelect">Target Reddit / Local Tab</label>
+    <select id="targetSelect"></select>
+
+    <div class="row">
+      <span>Auto-Sync (1 min background)</span>
+      <input id="autoSyncToggle" type="checkbox" />
+    </div>
+
+    <button id="syncBtn" type="button">Sync Now</button>
+
+    <div id="statusBox" class="status">Ready.</div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
