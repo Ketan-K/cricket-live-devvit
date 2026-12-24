@@ -762,6 +762,90 @@ function createLocalMockPlugin(): Plugin {
           const body = await readBody();
           if (typeof body.externalMatchId === 'string' && body.externalMatchId.trim()) {
             const raw = body.externalMatchId.trim();
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+            snapshot.config.externalMatchId = raw;
+            if (isUuid && body.feedMode === 'EXTERNAL_API') {
+              const apiKey =
+                process.env.BIGBALLS_API_KEY ||
+                process.env.CRICAPI_KEY ||
+                (existsSync(resolve(__dirname, '.env'))
+                  ? readFileSync(resolve(__dirname, '.env'), 'utf8')
+                      .match(/^(?:BIGBALLS_API_KEY|CRICAPI_KEY)=(.+)$/m)?.[1]
+                      ?.trim()
+                  : undefined);
+              if (!apiKey) {
+                res.statusCode = 400;
+                return sendJson({ error: 'Missing CRICAPI_KEY or BIGBALLS_API_KEY in .env' });
+              }
+              const bbRes = await fetch(
+                `https://api.bigballsdata.com/v1/cricket/matches/${encodeURIComponent(raw)}/state`,
+                { headers: { 'x-api-key': apiKey } }
+              );
+              const bbJson = (await bbRes.json()) as {
+                data?: {
+                  state?: {
+                    innings_number?: number;
+                    batting_team?: { name?: string | null } | null;
+                    overs_bowled?: number;
+                    runs_scored?: number;
+                    wickets_fallen?: number;
+                    target?: number | null;
+                    dls_target?: number | null;
+                    required_run_rate?: number | null;
+                    result_method?: string | null;
+                  } | null;
+                };
+                error?: { message?: string };
+              };
+              if (!bbRes.ok || bbJson.error) {
+                res.statusCode = bbRes.status || 502;
+                return sendJson({ error: bbJson.error?.message ?? `BigBalls HTTP ${bbRes.status}` });
+              }
+              const st = bbJson.data?.state;
+              if (st) {
+                const innings = Math.min(4, Math.max(1, Number(st.innings_number) || 1));
+                const teamName = (st.batting_team?.name ?? '').toLowerCase();
+                const battingTeam: 'A' | 'B' =
+                  teamName &&
+                  (teamName.includes(snapshot.config.teamB.name.toLowerCase()) ||
+                    teamName.includes(snapshot.config.teamB.code.toLowerCase()))
+                    ? 'B'
+                    : 'A';
+                const runs = typeof st.runs_scored === 'number' ? st.runs_scored : 0;
+                const wickets = typeof st.wickets_fallen === 'number' ? st.wickets_fallen : 0;
+                const overs = typeof st.overs_bowled === 'number' ? String(st.overs_bowled) : '0.0';
+                const target =
+                  typeof st.dls_target === 'number'
+                    ? st.dls_target
+                    : typeof st.target === 'number'
+                      ? st.target
+                      : undefined;
+                const isCompletedChase =
+                  innings === 2 && Boolean(target && target > 0 && runs >= target);
+                snapshot.state = {
+                  ...snapshot.state,
+                  status: isCompletedChase ? 'COMPLETED' : 'LIVE',
+                  innings,
+                  battingTeam,
+                  runs,
+                  wickets,
+                  overs,
+                  ...(target ? { target } : {}),
+                  headline:
+                    target && st.result_method
+                      ? `Target ${target} (${st.result_method})`
+                      : typeof st.required_run_rate === 'number'
+                        ? `RRR ${st.required_run_rate.toFixed(2)}`
+                        : snapshot.state.headline,
+                  updatedAt: Date.now(),
+                };
+              } else {
+                snapshot.state = { ...snapshot.state, status: 'UPCOMING', updatedAt: Date.now() };
+              }
+              persistCache();
+              return sendJson({ config: snapshot.config, syncedState: snapshot.state });
+            }
+
             const nextUrl = raw.startsWith('http')
               ? raw
               : `https://crex.com/cricket-live-score/${raw.replace(/^crex:/, '')}`;
@@ -772,7 +856,6 @@ function createLocalMockPlugin(): Plugin {
               snapshot.momentum = [];
               snapshot.state.commentary = [];
             }
-            snapshot.config.externalMatchId = raw;
             if (body.feedMode === 'EXTERNAL_API') {
               await syncFromCrex(true);
               return sendJson({ config: snapshot.config, syncedState: snapshot.state });

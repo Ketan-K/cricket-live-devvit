@@ -150,6 +150,27 @@ function CheerAndReactionsBar({
   );
 }
 
+function getDevvitToken(): string | undefined {
+  const g = globalThis as { devvit?: { token?: string } };
+  if (g.devvit?.token) return g.devvit.token;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('token') ?? params.get('webbit_token') ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  const token = getDevvitToken();
+  if (!token) return fetch(input, init);
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return fetch(input, { ...init, headers });
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<MatchSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -201,8 +222,15 @@ export default function App() {
   const loadSnapshot = useCallback(async () => {
     setError(null);
     try {
-      const res = await fetch('/api/match/snapshot');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await apiFetch('/api/match/snapshot');
+      if (!res.ok) {
+        const detail = (await res.text().catch(() => '')).trim().slice(0, 180);
+        const hasDevvit = Boolean((globalThis as { devvit?: unknown }).devvit);
+        const hasToken = Boolean(getDevvitToken());
+        throw new Error(
+          `HTTP ${res.status}${detail ? ` — ${detail}` : ''} [devvit=${hasDevvit}, token=${hasToken}]`
+        );
+      }
       const data = (await res.json()) as MatchSnapshot;
       setSnapshot(data);
       if (!initializedTabRef.current) {
@@ -235,7 +263,7 @@ export default function App() {
 
   const refreshScorecards = useCallback(async () => {
     try {
-      const res = await fetch('/api/match/scorecards');
+      const res = await apiFetch('/api/match/scorecards');
       if (!res.ok) return;
       const data = (await res.json()) as { scorecards?: MatchState['scorecards'] };
       if (!data.scorecards) return;
@@ -365,7 +393,7 @@ export default function App() {
     });
 
     try {
-      const res = await fetch('/api/match/poll/vote', {
+      const res = await apiFetch('/api/match/poll/vote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pollId, optionId }),
@@ -404,7 +432,7 @@ export default function App() {
     );
 
     try {
-      const res = await fetch('/api/match/dugout/cheer', {
+      const res = await apiFetch('/api/match/dugout/cheer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ side }),
@@ -433,7 +461,7 @@ export default function App() {
     );
 
     try {
-      const res = await fetch('/api/match/dugout/react', {
+      const res = await apiFetch('/api/match/dugout/react', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reaction }),
@@ -449,7 +477,7 @@ export default function App() {
 
   async function handleMvpVote(playerName: string) {
     try {
-      const res = await fetch('/api/match/mvp/vote', {
+      const res = await apiFetch('/api/match/mvp/vote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerName }),
@@ -467,7 +495,7 @@ export default function App() {
 
   async function handlePushScore(patch: Partial<MatchState>, newOver?: OverSummary) {
     try {
-      const res = await fetch('/api/mod/score', {
+      const res = await apiFetch('/api/mod/score', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ patch, newOver }),
@@ -485,7 +513,7 @@ export default function App() {
 
   async function handleCreatePoll(question: string, options: string[]) {
     try {
-      const res = await fetch('/api/mod/poll/create', {
+      const res = await apiFetch('/api/mod/poll/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question, options }),
@@ -513,7 +541,7 @@ export default function App() {
     syncNow: boolean
   ): Promise<string | undefined> {
     try {
-      const res = await fetch('/api/mod/feed', {
+      const res = await apiFetch('/api/mod/feed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ feedMode, externalMatchId, syncNow }),
@@ -581,9 +609,9 @@ export default function App() {
 
   if (isInline) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-between gap-2 overflow-y-auto p-2.5">
+      <main className="mx-auto flex h-screen max-w-2xl flex-col justify-between gap-1.5 overflow-hidden p-2.5">
 
-        <div className="space-y-2">
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-hidden">
           <ScoreboardHeader
             config={snapshot.config}
             state={snapshot.state}
@@ -623,7 +651,7 @@ export default function App() {
         <button
           type="button"
           onClick={handleOpenExpanded}
-          className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-full bg-[#FF4500] px-4 py-2 text-xs font-bold text-white hover:bg-[#FF5719] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer"
+          className="flex min-h-[38px] w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[#FF4500] px-4 py-2 text-xs font-bold text-white hover:bg-[#FF5719] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] transition cursor-pointer"
         >
           <Maximize2 className="h-3.5 w-3.5" />
           Open Full Match Arena

@@ -7,7 +7,7 @@
       "enable": true,
       "domains": [
         "api.cricapi.com",
-        "creasepulse-api.vercel.app"
+        "api.bigballsdata.com"
       ]
     },
     "payments": false,
@@ -20,7 +20,7 @@
     "global": {
       "cricketApiKey": {
         "type": "string",
-        "label": "Cricket API Key (CricAPI / Custom)",
+        "label": "Cricket API Key (BigBalls / CricAPI / Custom)",
         "isSecret": true
       },
       "cricketApiBaseUrl": {
@@ -83,6 +83,7 @@
     "node_modules/**",
     ".git/**",
     "docs/**",
-    "tests/**"
+    "tests/**",
+    "vercel-api/**"
   ]
 }

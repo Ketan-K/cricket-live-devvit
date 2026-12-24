@@ -105,6 +105,16 @@ app.post('/api/match/mvp/vote', async (c) => {
 // Authenticated Moderator Live Control Endpoints (ModControlAdapter)
 // ---------------------------------------------------------------------------
 
+app.get('/api/mod/matches', async (c) => {
+  const viewer = await resolveViewerIdentity();
+  if (!viewer.isMod) {
+    return c.json({ error: 'Moderator permissions required' }, 403);
+  }
+  const q = c.req.query('q');
+  const matches = await FeedSyncService.listAvailableMatches(q);
+  return c.json({ matches });
+});
+
 app.post('/api/mod/score', async (c) => {
   const viewer = await resolveViewerIdentity();
   if (!viewer.isMod) {
@@ -246,23 +256,51 @@ function parseCrexUrlDefaults(rawUrl: string): {
   };
 }
 
-app.post('/internal/menu/create-match', (c) => {
+app.post('/internal/menu/create-match', async (c) => {
+  const matches = await FeedSyncService.listAvailableMatches().catch(() => []);
+  const fields: Array<Record<string, unknown>> = [];
+
+  if (matches.length > 0) {
+    fields.push({
+      type: 'select',
+      name: 'selectedMatch',
+      label: 'Pick Upcoming / Live Match',
+      helpText: 'Choose a match from the live feed, or leave unselected to enter a custom title.',
+      options: matches.slice(0, 40).map((m) => ({
+        label: m.label.slice(0, 80),
+        value: m.id,
+      })),
+      multiSelect: false,
+      required: false,
+    });
+  }
+
+  fields.push({
+    type: 'string',
+    name: 'matchTitle',
+    label: matches.length > 0 ? 'Or Custom Match Title (Optional)' : 'Match Title',
+    helpText: 'e.g. IND vs SL — 1st T20I',
+    required: matches.length === 0,
+  });
+
+  if (matches.length === 0) {
+    fields.push({
+      type: 'string',
+      name: 'externalMatchId',
+      label: 'External Match ID (Optional)',
+      helpText: 'BigBalls Match UUID or CricAPI ID for auto-sync; leave blank for Mod Control.',
+      required: false,
+    });
+  }
+
   return c.json({
     showForm: {
       name: 'createMatchForm',
       form: {
         title: 'Create CreasePulse Match Center',
-        description: 'Paste a CREX match URL to launch an auto-synced live match post.',
+        description: 'Pick an upcoming/live match or enter a custom title to launch a match post.',
         acceptLabel: 'Launch Match Post',
-        fields: [
-          {
-            type: 'string',
-            name: 'crexUrl',
-            label: 'CREX Match URL',
-            helpText: 'e.g. https://crex.com/cricket-live-score/ind-vs-sl-1st-t20i-...-11AT',
-            required: true,
-          },
-        ],
+        fields,
       },
     },
   });
@@ -272,15 +310,67 @@ app.post('/internal/form/create-match', async (c) => {
   try {
     const body = (await c.req.json()) as Record<string, unknown> & { values?: Record<string, unknown> };
     const v = (body.values ?? body) as Record<string, unknown>;
-    const crexUrl = String(v.crexUrl ?? '').trim();
-    if (!crexUrl) {
-      return c.json({ showToast: 'Please paste a valid CREX match URL.' }, 400);
+    const selectedArr = Array.isArray(v.selectedMatch) ? v.selectedMatch : [];
+    const selectedId = String(selectedArr[0] ?? v.selectedMatch ?? '').trim();
+    const matchTitle = String(v.matchTitle ?? '').trim();
+    const manualExternalId = String(v.externalMatchId ?? v.crexUrl ?? '').trim();
+
+    let externalMatchId = manualExternalId || selectedId;
+    let chosenOption = undefined;
+    if (selectedId) {
+      const matches = await FeedSyncService.listAvailableMatches().catch(() => []);
+      chosenOption = matches.find((m) => m.id === selectedId);
     }
 
-    const parsed = parseCrexUrlDefaults(crexUrl);
+    if (!chosenOption && !matchTitle && !externalMatchId) {
+      return c.json({ showToast: 'Please select a match or enter a Match Title.' }, 400);
+    }
+
+    const parsed = chosenOption
+      ? {
+          matchId: `${new Date().toISOString().slice(0, 10)}-${chosenOption.teamACode.toLowerCase()}-vs-${chosenOption.teamBCode.toLowerCase()}-${Date.now().toString(36)}`,
+          title: matchTitle || chosenOption.title,
+          series: chosenOption.series,
+          format: (chosenOption.series.toUpperCase().includes('ODI')
+            ? 'ODI'
+            : chosenOption.series.toUpperCase().includes('TEST')
+              ? 'TEST'
+              : 'T20') as MatchFormat,
+          teamACode: chosenOption.teamACode,
+          teamAName: chosenOption.teamAName,
+          teamBCode: chosenOption.teamBCode,
+          teamBName: chosenOption.teamBName,
+        }
+      : externalMatchId.includes('crex.com')
+        ? parseCrexUrlDefaults(externalMatchId)
+        : (() => {
+            const vsMatch = matchTitle.match(/([A-Za-z]{2,10})\s+vs\.?\s+([A-Za-z]{2,10})/i);
+            const teamACode = vsMatch?.[1]?.toUpperCase().slice(0, 4) || 'T1';
+            const teamBCode = vsMatch?.[2]?.toUpperCase().slice(0, 4) || 'T2';
+            const slug = matchTitle
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '')
+              .slice(0, 40);
+            return {
+              matchId: `${new Date().toISOString().slice(0, 10)}-${slug || 'match'}-${Date.now().toString(36)}`,
+              title: matchTitle || `${teamACode} vs ${teamBCode} - Live Match Center`,
+              series: 'Live Cricket Series',
+              format: (matchTitle.toUpperCase().includes('ODI')
+                ? 'ODI'
+                : matchTitle.toUpperCase().includes('TEST')
+                  ? 'TEST'
+                  : 'T20') as MatchFormat,
+              teamACode,
+              teamAName: vsMatch?.[1] ?? teamACode,
+              teamBCode,
+              teamBName: vsMatch?.[2] ?? teamBCode,
+            };
+          })();
+
     const config = await MatchService.createMatch({
       matchId: parsed.matchId,
-      title: parsed.title,
+      title: matchTitle || parsed.title,
       series: parsed.series,
       format: parsed.format,
       venue: 'Live Stadium',
@@ -288,7 +378,7 @@ app.post('/internal/form/create-match', async (c) => {
       teamAName: parsed.teamAName,
       teamBCode: parsed.teamBCode,
       teamBName: parsed.teamBName,
-      externalMatchId: crexUrl,
+      ...(externalMatchId ? { externalMatchId } : {}),
     });
 
     if (!context.subredditName) {

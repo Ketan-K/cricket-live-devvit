@@ -55,7 +55,7 @@ Once `playtest` is running:
 2. In the **Mod Live Control Panel** inside any match post:
    - Switch **Feed Mode** to **Auto API**, paste the match's `External Match ID`, and click **Save Feed & Sync Now**.
    - Devvit Scheduler (`* * * * *`) automatically polls the feed every 1 minute (with 20s Redis caching) and broadcasts `SCORE_UPDATE` to all connected fans.
-   - *Note:* `api.cricapi.com` and `creasepulse-api.vercel.app` are declared in `devvit.json` (`permissions.http.domains`) and require Reddit domain approval (1–2 business days) for production subreddits >200 members.
+   - *Note:* `api.cricapi.com` and `api.bigballsdata.com` are declared in `devvit.json` (`permissions.http.domains`) and require Reddit domain approval (1–2 business days) for production subreddits >200 members. To use Big Ball Sports API, set `cricketApiBaseUrl` to `https://api.bigballsdata.com/v1` and `cricketApiKey` to your `x-api-key` token.
 
 ### Post-Match
 - [ ] Switch status to `COMPLETED` and set final `headline` (e.g., *"India win by X runs / Y wickets!"*).

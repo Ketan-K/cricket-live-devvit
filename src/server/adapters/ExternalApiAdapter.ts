@@ -21,6 +21,30 @@ interface CricApiMatchData {
   score?: CricApiScoreEntry[];
 }
 
+interface BigBallsLiveState {
+  innings_number?: number;
+  batting_team?: { id?: string; name?: string | null } | null;
+  overs_bowled?: number;
+  runs_scored?: number;
+  wickets_fallen?: number;
+  current_run_rate?: number | null;
+  target?: number | null;
+  required_run_rate?: number | null;
+  dls_target?: number | null;
+  result_method?: string | null;
+}
+
+interface BigBallsStateEnvelope {
+  match_id?: string;
+  state?: BigBallsLiveState | null;
+  match?: {
+    status?: string;
+    home?: { name?: string; short_name?: string | null } | null;
+    away?: { name?: string; short_name?: string | null } | null;
+    score?: { home?: number; away?: number } | null;
+  } | null;
+}
+
 /**
  * Pure parser that normalizes either:
  * 1. CricAPI `/v1/match_info` payloads (`{ data: { matchStarted, matchEnded, status, score: [...] } }`)
@@ -116,7 +140,110 @@ export function parseExternalCricketPayload(
     };
   }
 
-  // Case 2: CricAPI `/v1/match_info` payload
+  // Case 2: Big Ball Sports API `/v1/cricket/matches/{id}/state` (+ optional `match`) payload
+  const rawData = raw.data as BigBallsStateEnvelope | undefined;
+  if (rawData && typeof rawData === 'object' && ('state' in rawData || 'match' in rawData)) {
+    const state = rawData.state;
+    const matchInfo = rawData.match;
+    const isFinishedMatch = matchInfo?.status === 'finished';
+
+    if (!state || typeof state !== 'object') {
+      if (isFinishedMatch && matchInfo?.score) {
+        const homeName = matchInfo.home?.name ?? config.teamA.name;
+        const awayName = matchInfo.away?.name ?? config.teamB.name;
+        const homeScore = matchInfo.score.home ?? 0;
+        const awayScore = matchInfo.score.away ?? 0;
+        const winner =
+          awayScore > homeScore ? awayName : homeScore > awayScore ? homeName : undefined;
+        const resultText = winner
+          ? `${winner} won (${homeName} ${homeScore} - ${awayScore} ${awayName})`
+          : `${homeName} ${homeScore} - ${awayScore} ${awayName}`;
+        return {
+          status: 'COMPLETED',
+          runs: Math.max(homeScore, awayScore),
+          resultText,
+          headline: resultText,
+          updatedAt: Date.now(),
+        };
+      }
+      return {
+        status: 'UPCOMING',
+        updatedAt: Date.now(),
+      };
+    }
+
+    const innings = Math.min(4, Math.max(1, Number(state.innings_number) || 1));
+    const teamName = (state.batting_team?.name ?? '').toLowerCase();
+    const battingTeam: 'A' | 'B' =
+      teamName &&
+      (teamName.includes(config.teamB.name.toLowerCase()) ||
+        teamName.includes(config.teamB.code.toLowerCase()))
+        ? 'B'
+        : 'A';
+
+    let runs = typeof state.runs_scored === 'number' ? state.runs_scored : 0;
+    const wickets = typeof state.wickets_fallen === 'number' ? state.wickets_fallen : 0;
+    const oversStr = typeof state.overs_bowled === 'number' ? String(state.overs_bowled) : '0.0';
+    const ballsBowled = oversToBalls(oversStr);
+    const target =
+      typeof state.dls_target === 'number'
+        ? state.dls_target
+        : typeof state.target === 'number'
+          ? state.target
+          : undefined;
+    const isCompletedChase = innings === 2 && Boolean(target && target > 0 && runs >= target);
+    const status: MatchStatus = isFinishedMatch || isCompletedChase ? 'COMPLETED' : 'LIVE';
+
+    let resultText: string | undefined;
+    if (isFinishedMatch && matchInfo?.score) {
+      const homeName = matchInfo.home?.name ?? '';
+      const awayName = matchInfo.away?.name ?? '';
+      const homeScore = matchInfo.score.home;
+      const awayScore = matchInfo.score.away;
+      if (typeof homeScore === 'number' && typeof awayScore === 'number') {
+        const battingTeamName = state.batting_team?.name?.toLowerCase() ?? '';
+        const finalBattingRuns =
+          battingTeamName && awayName.toLowerCase().includes(battingTeamName)
+            ? awayScore
+            : battingTeamName && homeName.toLowerCase().includes(battingTeamName)
+              ? homeScore
+              : undefined;
+        if (typeof finalBattingRuns === 'number' && finalBattingRuns > runs) {
+          runs = finalBattingRuns;
+        }
+        const winner =
+          awayScore > homeScore ? awayName : homeScore > awayScore ? homeName : undefined;
+        if (winner) {
+          resultText = `${winner} won`;
+        }
+      }
+    }
+
+    let headline: string | undefined = resultText;
+    if (!headline) {
+      if (target && state.result_method) {
+        headline = `Target ${target} (${state.result_method})`;
+      } else if (typeof state.required_run_rate === 'number') {
+        headline = `RRR ${state.required_run_rate.toFixed(2)}`;
+      }
+    }
+
+    return {
+      status,
+      innings,
+      battingTeam,
+      runs,
+      wickets,
+      ballsBowled,
+      overs: oversStr,
+      ...(target ? { target } : {}),
+      ...(resultText ? { resultText } : {}),
+      ...(headline ? { headline } : {}),
+      updatedAt: Date.now(),
+    };
+  }
+
+  // Case 3: CricAPI `/v1/match_info` payload
   const data = raw.data as CricApiMatchData | undefined;
   if (!data || typeof data !== 'object') {
     return null;
@@ -202,6 +329,9 @@ export class ExternalApiAdapter implements FeedAdapter {
 
     const trimmedBase = this.baseUrl.replace(/\/$/, '');
     const isCricApi = trimmedBase.includes('cricapi.com');
+    const isBigBalls =
+      trimmedBase.includes('bigballsdata.com') ||
+      trimmedBase.includes('bbsgateway-production.up.railway.app');
     const normalizedExternalId = config.externalMatchId.includes('crex.com/cricket-live-score/')
       ? `crex:${(
           config.externalMatchId
@@ -209,22 +339,52 @@ export class ExternalApiAdapter implements FeedAdapter {
             .split('?')[0] ?? ''
         ).replace(/\/+$/, '')}`
       : config.externalMatchId;
-    const url = isCricApi
-      ? `${trimmedBase}/match_info?apikey=${encodeURIComponent(this.apiKey ?? '')}&id=${encodeURIComponent(normalizedExternalId)}`
-      : `${trimmedBase}/matches/${encodeURIComponent(normalizedExternalId)}`;
+
+    let url: string;
+    if (isCricApi) {
+      url = `${trimmedBase}/match_info?apikey=${encodeURIComponent(this.apiKey ?? '')}&id=${encodeURIComponent(normalizedExternalId)}`;
+    } else if (isBigBalls) {
+      const baseWithVersion = trimmedBase.endsWith('/v1') ? trimmedBase : `${trimmedBase}/v1`;
+      url = `${baseWithVersion}/cricket/matches/${encodeURIComponent(normalizedExternalId)}/state`;
+    } else {
+      url = `${trimmedBase}/matches/${encodeURIComponent(normalizedExternalId)}`;
+    }
+
+    const headers: Record<string, string> | undefined = isBigBalls && this.apiKey
+      ? { 'x-api-key': this.apiKey }
+      : !isCricApi && this.apiKey
+        ? { Authorization: `Bearer ${this.apiKey}` }
+        : undefined;
 
     try {
       const res = await fetch(url, {
         method: 'GET',
-        headers: !isCricApi && this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+        headers,
       });
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status} from ${isCricApi ? 'CricAPI' : 'External API'}`);
+        const provider = isCricApi ? 'CricAPI' : isBigBalls ? 'BigBalls API' : 'External API';
+        throw new Error(`HTTP ${res.status} from ${provider}`);
       }
 
       const raw = (await res.json()) as Record<string, unknown>;
       if (raw.status === 'failure' && typeof raw.reason === 'string') {
         throw new Error(`CricAPI: ${raw.reason}`);
+      }
+      const errObj = raw.error as { message?: unknown } | undefined;
+      if (errObj && typeof errObj.message === 'string') {
+        throw new Error(`BigBalls API: ${errObj.message}`);
+      }
+
+      if (isBigBalls && raw.data && typeof raw.data === 'object') {
+        const baseWithVersion = trimmedBase.endsWith('/v1') ? trimmedBase : `${trimmedBase}/v1`;
+        const matchUrl = `${baseWithVersion}/cricket/matches/${encodeURIComponent(normalizedExternalId)}`;
+        const matchRes = await fetch(matchUrl, { method: 'GET', headers }).catch(() => null);
+        if (matchRes?.ok) {
+          const matchJson = (await matchRes.json()) as { data?: unknown };
+          if (matchJson?.data && typeof matchJson.data === 'object') {
+            (raw.data as Record<string, unknown>).match = matchJson.data;
+          }
+        }
       }
 
       const normalized = parseExternalCricketPayload(raw, config);

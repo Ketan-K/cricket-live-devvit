@@ -2,6 +2,27 @@
 
 All notable changes to `cricket-live-devvit` are documented in this file.
 
+## [0.10.4] - 2026-12-23
+### Added
+- **Punchline Arena Policy Pages (`vercel-api/public/`):** Added `/punchline-terms` (`punchline-terms.html`) and `/punchline-privacy` (`punchline-privacy.html`) for `punchline-arena` Devvit public publish compliance.
+
+## [0.10.3] - 2026-12-23
+### Fixed (v0.1.14 Review Compliance)
+- **Removed Proxy Domain (`devvit.json`):** Removed `creasepulse-api.vercel.app` from `permissions.http.domains` so only direct cricket API providers (`api.cricapi.com`, `api.bigballsdata.com`) are requested.
+- **Removed Build-Time Secret Injection (`vite.server.config.ts`, `FeedSyncService.ts`):** Removed `define` injection of `process.env.CRICAPI_KEY` / `CRICAPI_BASE_URL` from the server bundle; `FeedSyncService.getAdapter()` now reads `cricketApiKey` and `cricketApiBaseUrl` exclusively from Devvit `settings.get()`.
+- **MVP Roster Validation (`DugoutService.ts`):** Validated `playerName` against `squadA`/`squadB` on the server in `voteMvp`.
+- **README (`README.md`):** Removed references to `sourceIgnores`-excluded `docs/` files and documented `cricketApiKey`, `cricketApiBaseUrl`, and Mod Controls.
+
+## [0.10.2] - 2026-12-23
+### Added (Big Ball Sports API Support)
+- **ExternalApiAdapter (`src/server/adapters/ExternalApiAdapter.ts`):** Added support for Big Ball Sports API (`https://api.bigballsdata.com/v1/cricket/matches/{id}/state`) with `x-api-key` header auth and live state normalization (`innings_number`, `batting_team`, `runs_scored`, `wickets_fallen`, `overs_bowled`, `target`, `dls_target`, `required_run_rate`, `result_method`).
+- **Config & Tests:** Added `api.bigballsdata.com` to `devvit.json` (`permissions.http.domains`) and unit tests in `tests/external-adapter.test.ts`.
+
+## [0.10.1] - 2026-12-23
+### Fixed (Inline Scroll Trap & Public Publish Readiness)
+- **Inline View Fixed Height (`src/client/App.tsx`):** Replaced `min-h-screen ... overflow-y-auto` on the inline `<main>` container with `h-screen ... overflow-hidden` and constrained the inner content wrapper (`min-h-0 flex-1 overflow-hidden`) with `shrink-0` on the `Open Full Match Arena` CTA button so inline posts never scroll.
+- **Policy Pages (`vercel-api/`):** Added `/terms` (`vercel-api/public/terms.html`) and `/privacy` (`vercel-api/public/privacy.html`) with `cleanUrls: true` in `vercel-api/vercel.json` for Devvit public publish compliance.
+
 ## [0.10.0] - 2026-12-23
 ### Added & Changed (Completed Match UX, Standout Performers & Cron Active Index)
 - **Completed Match UX:** Added `computeMatchResultSummary` and `getStandoutPlayers` in `src/shared/formats.ts` and new `StandoutPlayersCard.tsx` (`POTM` badge + `RatingBadge` for top performers). `App.tsx` now defaults completed matches to the `scorecard` tab and shows `StandoutPlayersCard` inline/expanded instead of live cheer/win-probability bars; `ScoreboardHeader.tsx` and `LiveTab.tsx` refine completed-match display.

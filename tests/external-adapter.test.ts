@@ -70,4 +70,75 @@ describe('ExternalApiAdapter payload parser', () => {
     expect(parsed?.partnership).toBe('42*(21)');
     expect(parsed?.recentBalls).toEqual(['1', '4', '0', '6']);
   });
+
+  it('parses Big Ball Sports API /v1/cricket/matches/{id}/state payload', () => {
+    const payload = {
+      data: {
+        match_id: 'bb-match-uuid',
+        state: {
+          innings_number: 2,
+          batting_team: { id: 'team-sl', name: 'Sri Lanka' },
+          overs_bowled: 12.4,
+          runs_scored: 88,
+          wickets_fallen: 3,
+          current_run_rate: 7.33,
+          target: 161,
+          required_run_rate: 9.13,
+          dls_target: null,
+          result_method: null,
+        },
+      },
+    };
+
+    const parsed = parseExternalCricketPayload(payload, SAMPLE_CONFIG);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.status).toBe('LIVE');
+    expect(parsed?.innings).toBe(2);
+    expect(parsed?.battingTeam).toBe('B');
+    expect(parsed?.runs).toBe(88);
+    expect(parsed?.wickets).toBe(3);
+    expect(parsed?.overs).toBe('12.4');
+    expect(parsed?.ballsBowled).toBe(76);
+    expect(parsed?.target).toBe(161);
+    expect(parsed?.headline).toBe('RRR 9.13');
+  });
+
+  it('parses Big Ball Sports API null state as UPCOMING', () => {
+    const payload = {
+      data: {
+        match_id: 'bb-match-uuid',
+        state: null,
+      },
+    };
+
+    const parsed = parseExternalCricketPayload(payload, SAMPLE_CONFIG);
+    expect(parsed?.status).toBe('UPCOMING');
+  });
+
+  it('reconciles finished Big Ball Sports match with final score from match metadata', () => {
+    const payload = {
+      data: {
+        match_id: '9c827edc-9889-4598-bd46-fc9b082690ac',
+        state: {
+          innings_number: 2,
+          batting_team: { id: 'ind-id', name: 'India' },
+          overs_bowled: 15.3,
+          runs_scored: 157,
+          wickets_fallen: 5,
+          target: 169,
+        },
+        match: {
+          status: 'finished',
+          home: { name: 'Sri Lanka', short_name: 'SL' },
+          away: { name: 'India', short_name: 'IND' },
+          score: { home: 168, away: 169 },
+        },
+      },
+    };
+
+    const parsed = parseExternalCricketPayload(payload, SAMPLE_CONFIG);
+    expect(parsed?.status).toBe('COMPLETED');
+    expect(parsed?.runs).toBe(169);
+    expect(parsed?.resultText).toBe('India won');
+  });
 });

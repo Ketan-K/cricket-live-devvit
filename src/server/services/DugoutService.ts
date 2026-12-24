@@ -7,6 +7,7 @@ import type {
   ReactionType,
   RealtimeEvent,
 } from '../../shared/types';
+import { MatchService } from './MatchService';
 
 const REACTION_TYPES: ReactionType[] = ['fire', 'sixer', 'wicket', 'clap', 'clutch'];
 
@@ -110,6 +111,12 @@ export class DugoutService {
     const cleanPlayer = playerName.trim();
     if (!cleanPlayer) {
       throw new Error('Player name is required.');
+    }
+
+    const config = await MatchService.getConfig(matchId);
+    const validRoster = [...config.squadA, ...config.squadB];
+    if (validRoster.length > 0 && !validRoster.includes(cleanPlayer)) {
+      throw new Error('Selected player is not on the match squad.');
     }
 
     const votersKey = mvpVotersKey(matchId);

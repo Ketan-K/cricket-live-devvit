@@ -7,29 +7,199 @@ import { PollService } from './PollService';
 
 const DEFAULT_CRICAPI_BASE = 'https://api.cricapi.com/v1';
 
+export interface ExternalMatchOption {
+  id: string;
+  label: string;
+  title: string;
+  series: string;
+  teamAName: string;
+  teamBName: string;
+  teamACode: string;
+  teamBCode: string;
+  status: string;
+}
+
+function toTeamCode(name: string, shortName?: string | null): string {
+  if (shortName && shortName.trim()) return shortName.trim().toUpperCase().slice(0, 4);
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return words
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 4);
+  }
+  return name.trim().toUpperCase().slice(0, 3) || 'TM';
+}
+
 export class FeedSyncService {
+  static async listAvailableMatches(query?: string): Promise<ExternalMatchOption[]> {
+    const { hasKey, baseUrl, apiKey } = await this.getAdapterWithKey();
+    if (!hasKey || !apiKey) return [];
+
+    const cacheKey = 'ext:matches:list:v1';
+    let options: ExternalMatchOption[] | null = null;
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) options = JSON.parse(cached) as ExternalMatchOption[];
+    } catch {
+      // Ignore cache read error
+    }
+
+    if (!options) {
+      const trimmedBase = baseUrl.replace(/\/$/, '');
+      const isBigBalls =
+        trimmedBase.includes('bigballsdata.com') ||
+        trimmedBase.includes('bbsgateway-production.up.railway.app');
+
+      try {
+        if (isBigBalls) {
+          const baseWithVersion = trimmedBase.endsWith('/v1') ? trimmedBase : `${trimmedBase}/v1`;
+          const today = new Date().toISOString().slice(0, 10);
+          const [todayRes, recentRes] = await Promise.all([
+            fetch(`${baseWithVersion}/cricket/matches?date=${today}&tz=Asia/Kolkata&limit=25`, {
+              headers: { 'x-api-key': apiKey },
+            }).catch((err) => {
+              console.error('[listAvailableMatches] today fetch error:', err);
+              return null;
+            }),
+            fetch(`${baseWithVersion}/cricket/matches?limit=25`, {
+              headers: { 'x-api-key': apiKey },
+            }).catch((err) => {
+              console.error('[listAvailableMatches] recent fetch error:', err);
+              return null;
+            }),
+          ]);
+
+          type BBMatch = {
+            id?: string;
+            league?: string;
+            status?: string;
+            kickoff_utc?: string;
+            home?: { name?: string; short_name?: string | null } | null;
+            away?: { name?: string; short_name?: string | null } | null;
+          };
+          const combined: BBMatch[] = [];
+          const seen = new Set<string>();
+          for (const res of [todayRes, recentRes]) {
+            if (!res) continue;
+            if (!res.ok) {
+              console.error('[listAvailableMatches] BigBalls HTTP', res.status, await res.text().catch(() => ''));
+              continue;
+            }
+            const json = (await res.json()) as { data?: BBMatch[] };
+            for (const m of json.data ?? []) {
+              if (m.id && !seen.has(m.id)) {
+                seen.add(m.id);
+                combined.push(m);
+              }
+            }
+          }
+
+          options = combined
+            .filter((m) => m.id && m.home?.name && m.away?.name)
+            .map((m) => {
+              const homeName = m.home!.name!;
+              const awayName = m.away!.name!;
+              const teamACode = toTeamCode(homeName, m.home?.short_name);
+              const teamBCode = toTeamCode(awayName, m.away?.short_name);
+              const dateStr = m.kickoff_utc ? m.kickoff_utc.slice(0, 10) : '';
+              const st = (m.status ?? 'scheduled').toUpperCase();
+              return {
+                id: m.id!,
+                label: `${teamACode} vs ${teamBCode} (${dateStr}) · ${st} — ${m.league ?? 'Cricket'}`,
+                title: `${homeName} vs ${awayName}`,
+                series: m.league ?? 'Cricket Series',
+                teamAName: homeName,
+                teamBName: awayName,
+                teamACode,
+                teamBCode,
+                status: st,
+              };
+            });
+        } else if (trimmedBase.includes('cricapi.com')) {
+          const res = await fetch(
+            `${trimmedBase}/currentMatches?apikey=${encodeURIComponent(apiKey)}&offset=0`
+          );
+          if (res.ok) {
+            const json = (await res.json()) as {
+              data?: Array<{ id?: string; name?: string; status?: string; teams?: string[] }>;
+            };
+            options = (json.data ?? [])
+              .filter((m) => m.id && m.name)
+              .map((m) => {
+                const teamAName = m.teams?.[0] ?? 'Team A';
+                const teamBName = m.teams?.[1] ?? 'Team B';
+                const teamACode = toTeamCode(teamAName);
+                const teamBCode = toTeamCode(teamBName);
+                return {
+                  id: m.id!,
+                  label: `${m.name} (${m.status ?? 'LIVE'})`,
+                  title: m.name!,
+                  series: 'Live Cricket Series',
+                  teamAName,
+                  teamBName,
+                  teamACode,
+                  teamBCode,
+                  status: m.status ?? 'LIVE',
+                };
+              });
+          } else {
+            console.error('[listAvailableMatches] CricAPI HTTP', res.status);
+          }
+        }
+      } catch (err) {
+        console.error('[listAvailableMatches] error:', err);
+        options = [];
+      }
+
+      options = options ?? [];
+      if (options.length > 0) {
+        await redis
+          .set(cacheKey, JSON.stringify(options), { expiration: new Date(Date.now() + 60_000) })
+          .catch(() => {});
+      }
+    }
+
+    const q = query?.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        o.teamAName.toLowerCase().includes(q) ||
+        o.teamBName.toLowerCase().includes(q) ||
+        o.series.toLowerCase().includes(q)
+    );
+  }
+
+  private static async getAdapterWithKey(): Promise<{
+    adapter: ExternalApiAdapter;
+    hasKey: boolean;
+    baseUrl: string;
+    apiKey?: string;
+  }> {
+    const [settingKey, settingBase] = await Promise.all([
+      settings.get<string>('cricketApiKey').catch(() => undefined),
+      settings.get<string>('cricketApiBaseUrl').catch(() => undefined),
+    ]);
+
+    const apiKey = settingKey?.trim() || undefined;
+    const baseUrl = settingBase?.trim() || DEFAULT_CRICAPI_BASE;
+    return {
+      adapter: new ExternalApiAdapter(baseUrl, apiKey),
+      hasKey: Boolean(apiKey),
+      baseUrl,
+      apiKey,
+    };
+  }
+
   private static async getAdapter(): Promise<{
     adapter: ExternalApiAdapter;
     hasKey: boolean;
     baseUrl: string;
   }> {
-    const envKey = process.env.CRICAPI_KEY?.trim();
-    const envBase = process.env.CRICAPI_BASE_URL?.trim();
-
-    const [settingKey, settingBase] = await Promise.all([
-      envKey ? Promise.resolve(envKey) : settings.get<string>('cricketApiKey').catch(() => undefined),
-      envBase
-        ? Promise.resolve(envBase)
-        : settings.get<string>('cricketApiBaseUrl').catch(() => undefined),
-    ]);
-
-    const apiKey = envKey || settingKey;
-    const baseUrl = envBase || settingBase || DEFAULT_CRICAPI_BASE;
-    return {
-      adapter: new ExternalApiAdapter(baseUrl, apiKey),
-      hasKey: Boolean(apiKey),
-      baseUrl,
-    };
+    const { adapter, hasKey, baseUrl } = await this.getAdapterWithKey();
+    return { adapter, hasKey, baseUrl };
   }
 
   /**
@@ -45,16 +215,11 @@ export class FeedSyncService {
       return { state: null, error: 'Set Feed Mode to Auto API and provide External Match ID.' };
     }
 
-    const { adapter, hasKey, baseUrl } = await this.getAdapter();
-    const isCrexOrProxy =
-      config.externalMatchId.includes('crex.com') ||
-      config.externalMatchId.startsWith('crex:') ||
-      !baseUrl.includes('cricapi.com');
-
-    if (!hasKey && !isCrexOrProxy) {
+    const { adapter, hasKey } = await this.getAdapter();
+    if (!hasKey) {
       return {
         state: null,
-        error: 'CRICAPI_KEY is not configured in .env or Reddit App Settings.',
+        error: 'cricketApiKey is not configured in Reddit App Settings.',
       };
     }
 

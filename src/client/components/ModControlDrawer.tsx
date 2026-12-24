@@ -45,6 +45,9 @@ export function ModControlDrawer({
   const [pollOptions, setPollOptions] = useState('Yes, easily|No, tight finish');
   const [externalMatchId, setExternalMatchId] = useState(config.externalMatchId ?? '');
   const [feedStatus, setFeedStatus] = useState<string | null>(null);
+  const [teamQuery, setTeamQuery] = useState('');
+  const [matchOptions, setMatchOptions] = useState<Array<{ id: string; label: string }>>([]);
+  const [loadingMatches, setLoadingMatches] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [showManualScore, setShowManualScore] = useState(false);
@@ -135,16 +138,68 @@ export function ModControlDrawer({
           </button>
         </div>
 
-        {/* Live CREX Feed URL */}
+        {/* Live External Feed */}
         <div className="space-y-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-[#F2F4F5]">Live CREX Match URL</span>
-            <span className="text-[11px] text-[#8BA2AD]">Auto-syncs live</span>
+            <span className="font-bold text-[#F2F4F5]">Live External Feed</span>
+            <span className="text-[11px] text-[#8BA2AD]">BigBalls / CricAPI</span>
           </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              aria-label="Filter matches by team"
+              placeholder="Filter team (e.g. India, IND, SL)"
+              value={teamQuery}
+              onChange={(e) => setTeamQuery(e.target.value)}
+              className="flex-1 rounded-lg border border-white/10 bg-[#0B1416] px-2.5 py-1.5 text-[#F2F4F5]"
+            />
+            <button
+              type="button"
+              disabled={loadingMatches}
+              onClick={async () => {
+                setLoadingMatches(true);
+                setFeedStatus(null);
+                try {
+                  const res = await fetch(
+                    `/api/mod/matches?q=${encodeURIComponent(teamQuery.trim())}`
+                  );
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  const data = (await res.json()) as {
+                    matches?: Array<{ id: string; label: string }>;
+                  };
+                  const list = data.matches ?? [];
+                  setMatchOptions(list);
+                  if (list.length === 0) setFeedStatus('No matching fixtures found.');
+                } catch (err) {
+                  setFeedStatus(err instanceof Error ? err.message : 'Failed to load matches');
+                } finally {
+                  setLoadingMatches(false);
+                }
+              }}
+              className="rounded-lg border border-white/10 bg-[#1A282D] px-2.5 py-1.5 font-semibold text-[#F2F4F5] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+            >
+              {loadingMatches ? 'Loading...' : 'Find Matches'}
+            </button>
+          </div>
+          {matchOptions.length > 0 && (
+            <select
+              aria-label="Select match from feed"
+              value={externalMatchId}
+              onChange={(e) => setExternalMatchId(e.target.value)}
+              className="w-full rounded-lg border border-white/10 bg-[#0B1416] px-2.5 py-2 text-[#F2F4F5]"
+            >
+              <option value="">-- Choose a match --</option>
+              {matchOptions.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             type="text"
-            aria-label="CREX Match URL"
-            placeholder="https://crex.com/cricket-live-score/..."
+            aria-label="External Match ID"
+            placeholder="Or paste BigBalls Match UUID / CricAPI ID"
             value={externalMatchId}
             onChange={(e) => setExternalMatchId(e.target.value)}
             className="w-full rounded-lg border border-white/10 bg-[#0B1416] px-2.5 py-2 text-[#F2F4F5]"
@@ -171,7 +226,7 @@ export function ModControlDrawer({
             className="flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-full bg-[#FF4500] px-3 py-2 font-bold text-white hover:bg-[#FF5719] disabled:bg-[#1A282D] disabled:text-[#8BA2AD] disabled:border disabled:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4500] cursor-pointer disabled:cursor-not-allowed"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Sync CREX Feed Now
+            Sync Live Feed Now
           </button>
         </div>
 
